@@ -21,24 +21,37 @@ class Settings(BaseSettings):
     ]
     SENTRY_DSN: str | None = None
 
-    # LLM provider keys for AI summaries and study sets. Both are optional: with
-    # neither set, app.llm returns None and every AI feature is simply absent.
-    #
-    # The fallback exists because Groq's free tier allows 200K tokens/day for the
-    # whole organisation, so a busy afternoon of approvals genuinely exhausts it
-    # and a 429 is routine rather than exceptional. Any OpenAI-compatible
-    # /chat/completions endpoint works as the fallback (Gemini, Cerebras,
-    # Mistral, OpenRouter); it needs a base URL because only Groq's is hardcoded.
+    # Primary OpenAI-compatible LLM provider (default: AgentRouter + DeepSeek V4.1 Flash).
+    # Optional: with no LLM keys set, app.llm returns None and AI features ship dark.
+    LLM_API_KEY: str | None = None
+    LLM_BASE_URL: str = "https://agentrouter.com/v1"
+    LLM_MODEL_FAST: str = "deepseek-v4.1-flash"
+    LLM_MODEL_STRONG: str = "deepseek-v4.1-flash"
+    # Higher input budget for long-context models (e.g. DeepSeek V4.1 Flash 1M ctx).
+    # Groq requests are automatically clamped to 20,000 chars in app.llm for its 8K TPM tier.
+    LLM_MAX_INPUT_CHARS: int = 80_000
+
+    # Groq provider (kept fully supported as secondary or standalone provider).
+    # Both defaults support Groq's strict structured outputs (constrained decoding).
     GROQ_API_KEY: str | None = None
+    LLM_GROQ_MODEL_FAST: str = "openai/gpt-oss-20b"
+    LLM_GROQ_MODEL_STRONG: str = "openai/gpt-oss-120b"
+
+    # Optional third OpenAI-compatible fallback (Gemini, Cerebras, Mistral, OpenRouter).
     LLM_FALLBACK_API_KEY: str | None = None
     LLM_FALLBACK_BASE_URL: str | None = None
     LLM_FALLBACK_MODEL: str | None = None
 
-    # Summaries are short and easy, so they run on the smaller model; flashcards
-    # and quizzes need real comprehension. Both support Groq's strict structured
-    # outputs (constrained decoding), which qwen and the compound systems do not.
-    LLM_MODEL_FAST: str = "openai/gpt-oss-20b"
-    LLM_MODEL_STRONG: str = "openai/gpt-oss-120b"
+    # Optional embeddings provider for hybrid semantic + FTS search (pgvector).
+    # When unset, search and RAG gracefully use PostgreSQL FTS / BM25 ranking.
+    EMBEDDINGS_API_KEY: str | None = None
+    EMBEDDINGS_BASE_URL: str | None = None
+    EMBEDDINGS_MODEL: str = "text-embedding-3-small"
+    EMBEDDINGS_DIMENSIONS: int = 1536
+
+    # Server-side daily request quota per signed-in user for live student AI calls.
+    AI_DAILY_REQUEST_LIMIT_PER_USER: int = 40
+    AI_MONTHLY_TOKEN_BUDGET: int = 5_000_000
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
