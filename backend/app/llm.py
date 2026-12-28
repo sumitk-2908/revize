@@ -262,6 +262,7 @@ def status_info() -> dict[str, Any]:
         "models": {"fast": settings.LLM_GROQ_MODEL_FAST, "strong": settings.LLM_GROQ_MODEL_STRONG},
         "embeddings_configured": embeddings_configured(),
         "embeddings_model": settings.EMBEDDINGS_MODEL if embeddings_configured() else None,
+        "embeddings_profile": embedding_profile(),
     }
 
 
@@ -503,9 +504,89 @@ async def _complete(
     raise AssertionError("Attempt limit exceeded")
 
 
+_ALLOWED_EMBEDDING_MODELS = frozenset({"text-embedding-3-small"})
+_QUERY_EMBEDDING_TIMEOUT = httpx.Timeout(5.0, connect=3.0)
+
+
 def embeddings_configured() -> bool:
-    """True when an embeddings endpoint + key are explicitly configured."""
-    return bool(settings.EMBEDDINGS_API_KEY and settings.EMBEDDINGS_BASE_URL)
+    """True when dedicated OpenAI embeddings are explicitly enabled and budgeted."""
+    key = (settings.EMBEDDINGS_API_KEY or "").strip()
+    groq_key = (settings.GROQ_API_KEY or "").strip()
+    base_url = (settings.EMBEDDINGS_BASE_URL or "").rstrip("/")
+    version = (settings.EMBEDDINGS_MODEL_VERSION or "").strip()
+    return bool(
+        settings.EMBEDDINGS_ENABLED
+        and key
+        and key != groq_key
+        and base_url == _OPENAI_URL
+        and settings.EMBEDDINGS_MODEL in _ALLOWED_EMBEDDING_MODELS
+        and version
+        and settings.EMBEDDINGS_DIMENSIONS == 1536
+        and settings.EMBEDDINGS_MONTHLY_USD > 0
+        and settings.EMBEDDINGS_MAX_USD_PER_MILLION > 0
+    )
+
+
+def embedding_profile() -> str | None:
+    """Exact vector-space partition key (provider:model:version:dimensions)."""
+    if not embeddings_configured():
+        return None
+    version = settings.EMBEDDINGS_MODEL_VERSION.strip()
+    return f"openai:{settings.EMBEDDINGS_MODEL}:{version}:{settings.EMBEDDINGS_DIMENSIONS}"
+
+
+def _validate_embedding_vectors(
+    envelope: dict[str, Any], expected_count: int, expected_dim: int
+) -> list[list[float]]:
+    """Verify exact index coverage, count, dimension, finiteness, and nonzero norm."""
+    items = envelope.get("data")
+    if not isinstance(items, list) or len(items) != expected_count:
+        raise ValueError("Unexpected embedding count")
+
+    indexed: list[tuple[int, list[float]]] = []
+    seen_indices: set[int] = set()
+    for item in items:
+        if not isinstance(item, dict):
+            raise ValueError("Invalid embedding entry")
+        idx = item.get("index")
+        if type(idx) is not int or idx < 0 or idx >= expected_count or idx in seen_indices:
+            raise ValueError("Invalid or duplicate embedding index")
+        seen_indices.add(idx)
+
+        raw_vec = item.get("embedding")
+        if not isinstance(raw_vec, list) or len(raw_vec) != expected_dim:
+            raise ValueError("Invalid embedding dimension")
+        vec: list[float] = []
+        norm_sq = 0.0
+        for value in raw_vec:
+            if type(value) not in (int, float):
+                raise ValueError("Non-numeric embedding component")
+            num = float(value)
+            if not math.isfinite(num):
+                raise ValueError("Non-finite embedding component")
+            norm_sq += num * num
+            vec.append(num)
+        if not math.isfinite(norm_sq) or norm_sq <= 0.0:
+            raise ValueError("Zero or overflowing embedding norm")
+        indexed.append((idx, vec))
+
+    indexed.sort(key=lambda pair: pair[0])
+    return [vec for _, vec in indexed]
+
+
+def format_pgvector(vector: list[float]) -> str:
+    """Format a validated embedding as a compact pgvector text literal."""
+    if not vector:
+        raise ValueError("Empty embedding vector")
+    parts: list[str] = []
+    for value in vector:
+        if type(value) not in (int, float):
+            raise ValueError("Non-numeric embedding component")
+        num = float(value)
+        if not math.isfinite(num):
+            raise ValueError("Non-finite embedding component")
+        parts.append(repr(num))
+    return "[" + ",".join(parts) + "]"
 
 
 def _strict_schema(model_cls: type[BaseModel]) -> dict[str, Any]:
@@ -672,41 +753,43 @@ async def stream_prepared_chat(
         yield StreamEvent("done", latency_ms=attempt.latency_ms, **meta, **attempt.usage)
 
 
-async def embed_texts(texts: list[str]) -> list[list[float]] | None:
-    """Return embedding vectors for ``texts``, or None on provider failure."""
-    api_key = settings.EMBEDDINGS_API_KEY
-    base_url = settings.EMBEDDINGS_BASE_URL
-    if not texts or not api_key or not base_url:
+async def embed_texts(
+    texts: list[str],
+    *,
+    feature: Literal["embeddings", "query_embedding"] = "embeddings",
+) -> list[list[float]] | None:
+    """Return validated embedding vectors for ``texts``, or None on failure."""
+    if not texts or not embeddings_configured():
         return None
 
-    base_url = base_url.rstrip("/")
+    api_key = (settings.EMBEDDINGS_API_KEY or "").strip()
+    base_url = (settings.EMBEDDINGS_BASE_URL or "").rstrip("/")
     payload: dict[str, Any] = {
         "model": settings.EMBEDDINGS_MODEL,
         "input": [text[:8_000] for text in texts],
+        "dimensions": settings.EMBEDDINGS_DIMENSIONS,
     }
-    if "text-embedding-3" in settings.EMBEDDINGS_MODEL:
-        payload["dimensions"] = settings.EMBEDDINGS_DIMENSIONS
 
-    provider = "openai" if base_url == _OPENAI_URL else "embeddings"
-    target = _Target(provider, base_url, api_key, settings.EMBEDDINGS_MODEL)
+    target = _Target("openai", base_url, api_key, settings.EMBEDDINGS_MODEL)
     if _cooling(target):
         return None
     attempt = _Attempt(target)
     reserved_tokens = len(json.dumps(payload, ensure_ascii=False).encode())
-    async with attempt.record("embeddings", reserved_tokens):
-        response = await _http().post(
-            f"{target.base_url}/embeddings",
-            headers=target.headers,
-            json=payload,
-        )
+    timeout = _QUERY_EMBEDDING_TIMEOUT if feature == "query_embedding" else None
+    async with attempt.record(feature, reserved_tokens):
+        kwargs: dict[str, Any] = {"headers": target.headers, "json": payload}
+        if timeout is not None:
+            kwargs["timeout"] = timeout
+        response = await _http().post(f"{target.base_url}/embeddings", **kwargs)
         attempt.failure = _http_failure(response)
         if not attempt.failure:
             envelope = response.json()
+            if not isinstance(envelope, dict):
+                raise ValueError("Invalid embedding envelope")
             attempt.usage = _usage(envelope)
-            items = sorted(envelope.get("data") or [], key=lambda item: item.get("index", 0))
-            vectors = [item["embedding"] for item in items if isinstance(item.get("embedding"), list)]
-            if len(vectors) != len(texts):
-                raise ValueError("Missing embedding vectors")
+            vectors = _validate_embedding_vectors(
+                envelope, len(texts), settings.EMBEDDINGS_DIMENSIONS
+            )
     return None if attempt.failure else vectors
 
 

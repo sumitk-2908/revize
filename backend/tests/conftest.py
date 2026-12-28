@@ -10,7 +10,9 @@ os.environ["SUPABASE_KEY"] = "test-key-anon"
 os.environ["SENTRY_DSN"] = ""
 os.environ["GROQ_API_KEY"] = ""
 os.environ["LLM_FALLBACK_ENABLED"] = "false"
+os.environ["EMBEDDINGS_ENABLED"] = "false"
 os.environ["EMBEDDINGS_API_KEY"] = ""
+os.environ["AI_HYBRID_SEARCH_ENABLED"] = "false"
 
 from httpx import AsyncClient, ASGITransport
 from fastapi.testclient import TestClient

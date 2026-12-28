@@ -44,11 +44,20 @@ Do not commit `.env`, `.env.*`, `*.env`, service-role keys, private signing keys
 | `AI_CHAT_ENABLED` | Optional | Enables signed-in document chat. Defaults to false. |
 | `AI_TUTOR_ENABLED` | Optional | Enables Tutor Lab explanations and practice independently of chat. Defaults to false. Requires both Groq models and the tutor migration. |
 | `AI_GRADING_ENABLED` | Optional | Enables formative short-answer grading within Tutor Lab. Defaults to false. Keep off until calibration passes. |
+| `AI_HYBRID_SEARCH_ENABLED` | Optional | Enables authenticated `POST /api/v1/ai/search/hybrid` and the opt-in Command Palette Semantic toggle. Defaults to false. Default visitor search remains keyword-only. |
+| `EMBEDDINGS_ENABLED` | Optional | Enables paid OpenAI embeddings for hybrid search and the embedding backfill CLI. Defaults to false. |
+| `EMBEDDINGS_API_KEY` | Optional | Dedicated OpenAI credential for embeddings; must not reuse `GROQ_API_KEY`. |
+| `EMBEDDINGS_BASE_URL` | Optional | Only `https://api.openai.com/v1` is accepted. |
+| `EMBEDDINGS_MODEL` | Optional | Defaults to `text-embedding-3-small`. Changing requires a new embedding backfill build. |
+| `EMBEDDINGS_MODEL_VERSION` | Optional | Partition version included in `embedding_profile` (defaults to `v1`). |
+| `EMBEDDINGS_DIMENSIONS` | Optional | Defaults to `1536` (must match the SQL `vector(1536)` column). |
+| `EMBEDDINGS_MONTHLY_USD`, `EMBEDDINGS_MAX_USD_PER_MILLION` | Optional | Dedicated monthly USD cap and verified upper bound per million input tokens for `embeddings` and `query_embedding`. Both default to `0` (blocking embedding calls). |
 | `AI_DAILY_REQUEST_LIMIT_PER_USER` | Optional | 5 student actions per UTC day. One active action per actor and up to 5 student actions per rolling minute. |
+| `AI_SEARCH_DAILY_LIMIT_PER_USER`, `AI_SEARCH_RPM_PER_USER` | Optional | Separate per-actor UTC daily (default `30`) and rolling-minute (default `10`) limits for paid query embeddings. Never consumes chat/tutor allowance. |
 | `AI_ADMIN_DAILY_LIMIT`, `AI_INDEX_DAILY_LIMIT` | Optional | Separate per-actor UTC daily ceilings, both default to 20. |
 | `AI_MONTHLY_TOKEN_BUDGET` | Optional | 5,000,000 shared tokens per UTC calendar month. Zero stops new reservations. |
 | `AI_GROQ_RPM`, `AI_GROQ_RPD`, `AI_GROQ_TPM`, `AI_GROQ_TPD` | Optional | Shared across models. Pilot defaults 10, 100, 8000, 200000. Reduce for other consumers and verify against the account. |
-| `AI_FALLBACK_MONTHLY_USD`, `AI_FALLBACK_MAX_USD_PER_MILLION` | Optional | Both default to zero, blocking non-Groq dispatches including embeddings. Set a monthly USD cap and a verified upper bound on **either** input or output USD per million tokens for every allowed alternate. |
+| `AI_FALLBACK_MONTHLY_USD`, `AI_FALLBACK_MAX_USD_PER_MILLION` | Optional | Both default to zero, blocking non-Groq LLM fallback dispatches. Set a monthly USD cap and a verified upper bound on **either** input or output USD per million tokens for every allowed alternate. |
 | `R2_ACCOUNT_ID` | Upload/delete required | Cloudflare account ID used to construct the R2 S3 endpoint |
 | `R2_ACCESS_KEY_ID` | Upload/delete required | R2 API access key |
 | `R2_SECRET_ACCESS_KEY` | Upload/delete required | R2 API secret |

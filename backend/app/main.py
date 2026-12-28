@@ -10,7 +10,15 @@ from slowapi.errors import RateLimitExceeded
 
 # Import the optimized documents router
 from app import ai_admission, llm
-from app.routers import admin_analytics, ai_assistant, ai_content, ai_tutor, documents, users
+from app.routers import (
+    admin_analytics,
+    ai_assistant,
+    ai_content,
+    ai_search,
+    ai_tutor,
+    documents,
+    users,
+)
 from app.config import settings
 import sentry_sdk
 from app.db import supabase
@@ -95,6 +103,7 @@ app.include_router(documents.router, prefix="/api/v1/documents", tags=["Document
 # existing /bulk-status and /{document_id}/status routes first.
 app.include_router(ai_content.router, prefix="/api/v1/documents", tags=["AI Content"])
 app.include_router(ai_tutor.router, prefix="/api/v1/ai", tags=["Tutor Lab"])
+app.include_router(ai_search.router, prefix="/api/v1/ai", tags=["AI Search"])
 app.include_router(ai_assistant.router, prefix="/api/v1/ai", tags=["AI Assistant"])
 app.include_router(admin_analytics.router, prefix="/api/v1/admin", tags=["Admin"])
 app.include_router(users.router, prefix="/api/v1/users", tags=["Users"])

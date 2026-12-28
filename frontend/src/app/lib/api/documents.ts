@@ -86,6 +86,7 @@ export interface SearchOptions {
   sortOrder?: 'asc' | 'desc';
   category?: string;
   subject?: string;
+  signal?: AbortSignal;
 }
 
 export const searchDocuments = async (options: SearchOptions = {}) => {
@@ -96,7 +97,8 @@ export const searchDocuments = async (options: SearchOptions = {}) => {
     sortBy = "created_at",
     sortOrder = "desc",
     category,
-    subject
+    subject,
+    signal,
   } = options;
 
   const params = new URLSearchParams({
@@ -111,7 +113,7 @@ export const searchDocuments = async (options: SearchOptions = {}) => {
   if (subject) params.append("subject", subject);
 
   try {
-    const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/v1/documents/search?${params.toString()}`);
+    const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/v1/documents/search?${params.toString()}`, { signal });
     if (!response.ok) {
       throw new Error(`Search failed: ${response.statusText}`);
     }
@@ -120,10 +122,14 @@ export const searchDocuments = async (options: SearchOptions = {}) => {
       data: (result.data as unknown as DocumentWithAnalytics[]) || [],
       totalPages: result.totalPages || 0,
       totalItems: result.totalItems || 0,
+      aborted: false,
     };
   } catch (error) {
+    if (signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) {
+      return { data: [], totalPages: 0, totalItems: 0, aborted: true };
+    }
     console.error("FastAPI Search Error:", error);
-    return { data: [], totalPages: 0, totalItems: 0 };
+    return { data: [], totalPages: 0, totalItems: 0, aborted: false };
   }
 };
 

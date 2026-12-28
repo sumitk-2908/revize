@@ -75,6 +75,7 @@ def status():
         "chat": settings.AI_CHAT_ENABLED and llm.chat_configured(),
         "tutor": tutor,
         "grading": tutor and settings.AI_GRADING_ENABLED,
+        "hybrid_search": settings.AI_HYBRID_SEARCH_ENABLED,
     }
 
 

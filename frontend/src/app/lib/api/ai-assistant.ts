@@ -39,7 +39,39 @@ export type ChatPage<T> = { items: T[]; next_cursor: string | null };
 export type AiQuota = { remaining: number; limit: number; used: number; reserved: number; reset_at: string };
 
 export type ChatRequest = { request_id: string; message: string; session_id?: string };
-export type AiStatus = { chat: boolean; tutor: boolean; grading: boolean };
+export type AiStatus = { chat: boolean; tutor: boolean; grading: boolean; hybrid_search?: boolean };
+
+const searchMatchMode = z.enum(["keyword", "semantic", "hybrid"]);
+export type SearchMatchMode = z.infer<typeof searchMatchMode>;
+export type HybridSearchRequest = {
+  request_id?: string;
+  query: string;
+  category?: "notes" | "pyq" | "syllabus" | "tutorial_sheet";
+  subject?: string;
+  limit?: number;
+};
+
+const hybridSearchItem = z.object({
+  document_id: z.number().int(),
+  title: z.string(),
+  subject: z.string().nullable().optional(),
+  module_id: z.number().int().nullable().optional(),
+  category: z.string(),
+  slug: z.string().nullable().optional(),
+  snippet: z.string(),
+  page_number: z.number().int().positive().nullable().optional(),
+  score: z.number(),
+  match_type: searchMatchMode,
+});
+
+const hybridSearchResponse = z.object({
+  mode: searchMatchMode,
+  fallback_reason: z.enum(["disabled", "quota_exceeded", "unavailable"]).nullable().optional(),
+  items: z.array(hybridSearchItem),
+});
+
+export type HybridSearchItem = z.infer<typeof hybridSearchItem>;
+export type HybridSearchResponse = z.infer<typeof hybridSearchResponse>;
 
 const tutorDifficulty = z.enum(["easy", "medium", "hard"]);
 export type TutorLevel = "eli5" | "undergrad" | "exam_prep";
@@ -140,7 +172,7 @@ async function sendRequest(
   options: {
     isPublic?: boolean;
     method?: "GET" | "DELETE" | "POST";
-    body?: ChatRequest | TutorExplainRequest | TutorPracticeRequest | TutorGradeRequest;
+    body?: ChatRequest | TutorExplainRequest | TutorPracticeRequest | TutorGradeRequest | HybridSearchRequest;
     stream?: boolean;
     userId?: string;
   } = {},
@@ -185,6 +217,23 @@ function cursorQuery(cursor: string | null) {
 
 export async function getAiStatus(signal: AbortSignal): Promise<AiStatus> {
   return (await sendRequest("/status", signal, { isPublic: true })).json();
+}
+
+export async function hybridSearchDocuments(
+  body: HybridSearchRequest,
+  userId: string,
+  signal: AbortSignal,
+): Promise<HybridSearchResponse> {
+  const response = await sendRequest("/search/hybrid", signal, {
+    method: "POST",
+    body,
+    userId,
+  });
+  const payload = await response.json().catch(() => undefined);
+  signal.throwIfAborted();
+  const result = hybridSearchResponse.safeParse(payload);
+  if (!result.success) throw new AiAssistantError("invalid_response");
+  return result.data;
 }
 
 async function requestTutor<Result>(

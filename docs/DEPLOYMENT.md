@@ -150,3 +150,22 @@ delete from public.ai_tutor_practice_sets where expires_at <= statement_timestam
 ```
 
 Keep `AI_GRADING_ENABLED` off until reviewers have checked at least 30 rubric-scored responses, including partial and adversarial answers, with at least 80% within one point of consensus. Review generated MCQs for ambiguous choices. Disable grading independently if quality drops. Disable Tutor Lab to stop all three actions. Neither switch affects published materials or existing study progress.
+
+## Optional semantic search
+
+Apply `20261228000004_hybrid_search.sql` for global `query_embedding` admission and the bug-fixed `search_documents_hybrid` RPC. Apply `20261229000000_optional_vector_search.sql` only on PostgreSQL/Supabase databases where `pgvector` is available (fresh lexical-only installs skip it cleanly).
+
+Backfilling embeddings is separate from lexical indexing and requires `--confirm-paid`, `INDEX_DATABASE_URL`, `EMBEDDINGS_ENABLED=true`, a dedicated `EMBEDDINGS_API_KEY`, `EMBEDDINGS_BASE_URL=https://api.openai.com/v1`, and positive `EMBEDDINGS_MONTHLY_USD` / `EMBEDDINGS_MAX_USD_PER_MILLION`:
+
+```sh
+python -m scripts.backfill_document_embeddings --limit 5 --dry-run
+python -m scripts.backfill_document_embeddings --limit 5 --confirm-paid
+```
+
+Before enabling `AI_HYBRID_SEARCH_ENABLED=true` or `EMBEDDINGS_ENABLED=true` for pilot users:
+
+1. Run `EXPLAIN ANALYZE` on `search_documents_hybrid` against representative staging data to verify the partial HNSW cosine index is used and compare filtered recall against an exact sequential scan.
+2. Evaluate keyword vs hybrid retrieval on the 10-document / 40 answerable + 10 unanswerable benchmark plus cross-document paraphrase queries. Require at least two additional hits on the 40 answerable questions (or documented paraphrase gains without exact-match regression) and record cost per search and p95 latency.
+3. Verify the default signed-out Command Palette path still sends only `GET /api/v1/documents/search` and never calls `/api/v1/ai/search/hybrid`.
+
+To roll back, set `AI_HYBRID_SEARCH_ENABLED=false` and/or `EMBEDDINGS_ENABLED=false`. Ordinary search remains unaffected, and exhausted or failing embeddings degrade automatically to keyword mode.

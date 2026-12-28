@@ -21,7 +21,9 @@ def usage(monkeypatch):
     monkeypatch.setenv("LLM_API_KEY", "stale")
     monkeypatch.setenv("LLM_BASE_URL", "https://stale.test")
     for name in Settings.model_fields:
-        if name.startswith(("GROQ_", "LLM_GROQ_", "LLM_FALLBACK_", "EMBEDDINGS_", "AI_FALLBACK_")):
+        if name.startswith(
+            ("GROQ_", "LLM_GROQ_", "LLM_FALLBACK_", "EMBEDDINGS_", "AI_FALLBACK_", "AI_HYBRID_", "AI_SEARCH_")
+        ):
             monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(
         llm, "settings", Settings(_env_file=None, DATABASE_URL="test", SECRET_KEY="test")
@@ -592,8 +594,11 @@ async def test_fallback_cannot_retry_invalid_data(monkeypatch):
 @pytest.mark.parametrize("method", ["summary", "stream", "embeddings"])
 async def test_paid_calls_fail_when_admission_is_missing(monkeypatch, method, usage):
     calls = _install(monkeypatch)
-    llm.settings.EMBEDDINGS_BASE_URL = "https://embeddings.test"
-    llm.settings.EMBEDDINGS_API_KEY = "key"
+    llm.settings.EMBEDDINGS_ENABLED = True
+    llm.settings.EMBEDDINGS_BASE_URL = "https://api.openai.com/v1"
+    llm.settings.EMBEDDINGS_API_KEY = "embed-key"
+    llm.settings.EMBEDDINGS_MONTHLY_USD = 1.0
+    llm.settings.EMBEDDINGS_MAX_USD_PER_MILLION = 0.02
     token = llm.ai_admission.current.set(None)
     try:
         with pytest.raises(HTTPException) as exc:
@@ -630,24 +635,87 @@ async def test_denied_retry_does_not_dispatch_or_log_second_attempt(monkeypatch,
 
 @pytest.mark.asyncio
 async def test_embedding_attempt_uses_provider_usage(monkeypatch, admission, usage):
+    vec = [0.5] + [0.0] * 1535
     calls = _install(
         monkeypatch,
         httpx.Response(
             200,
             json={
-                "data": [{"embedding": [0.5], "index": 0}],
+                "data": [{"embedding": vec, "index": 0}],
                 "usage": {"prompt_tokens": 2, "total_tokens": 2},
             },
         ),
     )
+    llm.settings.EMBEDDINGS_ENABLED = True
     llm.settings.EMBEDDINGS_BASE_URL = "https://api.openai.com/v1/"
-    llm.settings.EMBEDDINGS_API_KEY = "key"
+    llm.settings.EMBEDDINGS_API_KEY = "embed-key"
+    llm.settings.EMBEDDINGS_MONTHLY_USD = 1.0
+    llm.settings.EMBEDDINGS_MAX_USD_PER_MILLION = 0.02
 
-    assert await llm.embed_texts(["doc"]) == [[0.5]]
+    assert await llm.embed_texts(["doc"], feature="query_embedding") == [vec]
     assert calls[0]["url"] == "https://api.openai.com/v1/embeddings"
     provider, model, reserved_tokens = admission.dispatches[0]
     assert (provider, model) == ("openai", "text-embedding-3-small")
     assert reserved_tokens >= len(calls[0]["body"]["input"][0].encode())
     assert admission.accounts == [(1, {"prompt_tokens": 2, "total_tokens": 2})]
-    assert usage[0]["feature"] == "embeddings"
+    assert usage[0]["feature"] == "query_embedding"
     assert usage[0]["is_fallback"] is False
+    assert llm.embedding_profile() == "openai:text-embedding-3-small:v1:1536"
+
+
+def test_embeddings_configured_rejects_unsafe_or_shared_settings():
+    llm.settings.GROQ_API_KEY = "shared-key"
+    llm.settings.EMBEDDINGS_ENABLED = True
+    llm.settings.EMBEDDINGS_API_KEY = "shared-key"
+    llm.settings.EMBEDDINGS_BASE_URL = "https://api.openai.com/v1"
+    llm.settings.EMBEDDINGS_MONTHLY_USD = 1.0
+    llm.settings.EMBEDDINGS_MAX_USD_PER_MILLION = 0.02
+    assert not llm.embeddings_configured()
+    assert llm.embedding_profile() is None
+
+    llm.settings.EMBEDDINGS_API_KEY = "embed-key"
+    llm.settings.EMBEDDINGS_BASE_URL = "http://api.openai.com/v1"
+    assert not llm.embeddings_configured()
+
+    llm.settings.EMBEDDINGS_BASE_URL = "https://api.openai.com/v1"
+    llm.settings.EMBEDDINGS_DIMENSIONS = 768
+    assert not llm.embeddings_configured()
+
+    llm.settings.EMBEDDINGS_DIMENSIONS = 1536
+    llm.settings.EMBEDDINGS_MONTHLY_USD = 0
+    assert not llm.embeddings_configured()
+
+    llm.settings.EMBEDDINGS_MONTHLY_USD = 1.0
+    llm.settings.EMBEDDINGS_ENABLED = False
+    assert not llm.embeddings_configured()
+
+
+@pytest.mark.parametrize(
+    "envelope",
+    [
+        {"data": []},
+        {"data": [{"index": 0, "embedding": [1.0, 0.0]}, {"index": 0, "embedding": [0.0, 1.0]}]},
+        {"data": [{"index": True, "embedding": [1.0, 0.0]}]},
+        {"data": [{"index": 2, "embedding": [1.0, 0.0]}]},
+        {"data": [{"index": 0, "embedding": [1.0]}]},
+        {"data": [{"index": 0, "embedding": [float("nan"), 1.0]}]},
+        {"data": [{"index": 0, "embedding": [float("inf"), 1.0]}]},
+        {"data": [{"index": 0, "embedding": [True, 1.0]}]},
+        {"data": [{"index": 0, "embedding": [0.0, 0.0]}]},
+    ],
+)
+def test_validate_embedding_vectors_rejects_bad_payloads(envelope):
+    with pytest.raises(ValueError):
+        llm._validate_embedding_vectors(envelope, 1, 2)
+
+
+def test_validate_embedding_vectors_reorders_by_index_and_formats_pgvector():
+    envelope = {
+        "data": [
+            {"index": 1, "embedding": [0, 2.0]},
+            {"index": 0, "embedding": [1.0, -0.5]},
+        ]
+    }
+    vectors = llm._validate_embedding_vectors(envelope, 2, 2)
+    assert vectors == [[1.0, -0.5], [0.0, 2.0]]
+    assert llm.format_pgvector(vectors[0]) == "[1.0,-0.5]"

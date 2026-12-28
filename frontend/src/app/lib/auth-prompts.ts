@@ -16,6 +16,7 @@ export type AuthPromptFeature =
   | "studySets"
   | "documentChat"
   | "documentTutor"
+  | "hybridSearch"
   | "download";
 
 export type AuthPromptCopy = {
@@ -75,6 +76,10 @@ export const AUTH_PROMPT_COPY: Record<AuthPromptFeature, AuthPromptCopy> = {
   documentTutor: {
     title: "Open Tutor Lab",
     description: "Sign in to request explanations, practice questions and feedback based on this document.",
+  },
+  hybridSearch: {
+    title: "Try semantic search",
+    description: "Sign in to search notes by meaning and jump straight to matching pages.",
   },
   download: {
     title: "Download this document",

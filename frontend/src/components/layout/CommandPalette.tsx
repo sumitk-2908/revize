@@ -5,13 +5,21 @@ import { useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import Fuse from "fuse.js";
 import {
-  Search, Clock, Bookmark, Upload, User, FileText, Command, X, ArrowRight, CornerDownLeft, FolderOpen
+  Search, Clock, Bookmark, Upload, User, FileText, Command, X, ArrowRight, CornerDownLeft, FolderOpen, Sparkles
 } from "lucide-react";
 import { useSubjects } from "@/app/hooks/useSubjects";
 import { useSearchHistory } from "@/app/hooks/useSearchHistory";
 import { useSidebar } from "@/app/context/SidebarContext";
 import { useAuth } from "@/app/context/AuthContext";
 import { requestUploadPrompt } from "@/app/lib/student-prompts";
+import { searchDocuments } from "@/app/lib/api/documents";
+import {
+  getAiStatus,
+  hybridSearchDocuments,
+  type HybridSearchItem,
+  type SearchMatchMode,
+} from "@/app/lib/api/ai-assistant";
+import { useAiAccount } from "@/components/subject/ai/useAiAccount";
 import ErrorBoundary from "@/components/ui/ErrorBoundary";
 import { InlineSpinner } from "@/components/layout/SharedLayouts";
 import { subjectSlug, documentHref } from "@/components/layout/utils";
@@ -20,27 +28,168 @@ type CommandItem = {
   id: string;
   label: string;
   description?: string;
+  snippet?: string;
+  badge?: string;
+  pageNumber?: number | null;
   section: string;
   icon: React.ReactNode;
   action: () => void;
   historyEntry?: string;
 };
 
+const MATCH_LABELS: Record<SearchMatchMode, string> = {
+  keyword: "Keyword",
+  semantic: "Semantic",
+  hybrid: "Hybrid",
+};
+
 export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; onOpenChange: (open: boolean) => void; isMac: boolean }) => {
-  const { searchQuery, setSearchQuery, globalSearchResults, isSearching } = useSidebar();
+  const { searchQuery, setSearchQuery, searchMode, setSearchMode, globalSearchResults, isSearching } = useSidebar();
   const { isAdmin, isStudent, openAuthPrompt } = useAuth();
+  const aiAccount = useAiAccount();
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
+  const [hybridAvailable, setHybridAvailable] = useState(false);
+  const [hybridResults, setHybridResults] = useState<HybridSearchItem[]>([]);
+  const [hybridMode, setHybridMode] = useState<SearchMatchMode>("keyword");
+  const [hybridNotice, setHybridNotice] = useState<string | null>(null);
+  const [isHybridSearching, setIsHybridSearching] = useState(false);
   const { data: subjects = [] } = useSubjects();
   const { history, addToHistory, removeFromHistory, clearHistory } = useSearchHistory();
   const isSignedIn = isAdmin || isStudent;
-  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const trimmedQuery = searchQuery.trim();
+  const normalizedQuery = trimmedQuery.toLowerCase();
+  const isHybridActive = searchMode === "hybrid" && hybridAvailable && isSignedIn && !!aiAccount?.id;
+  const activeSearching = isHybridActive ? isHybridSearching : isSearching;
 
   useEffect(() => {
     if (!open) return;
     setTimeout(() => inputRef.current?.focus(), 0);
   }, [open]);
+
+  // Fetch public AI feature flags lazily when the palette opens.
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    getAiStatus(controller.signal)
+      .then((status) => {
+        if (controller.signal.aborted) return;
+        const enabled = Boolean(status.hybrid_search);
+        setHybridAvailable(enabled);
+        if (!enabled && searchMode === "hybrid") {
+          setSearchMode("keyword");
+        }
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setHybridAvailable(false);
+        if (searchMode === "hybrid") setSearchMode("keyword");
+      });
+    return () => controller.abort();
+  }, [open, searchMode, setSearchMode]);
+
+  // Reset private semantic search state whenever auth identity changes or clears.
+  useEffect(() => {
+    if (!aiAccount?.id && searchMode === "hybrid") {
+      setSearchMode("keyword");
+    }
+    setHybridResults([]);
+    setHybridNotice(null);
+    setIsHybridSearching(false);
+  }, [aiAccount?.id, searchMode, setSearchMode]);
+
+  // Debounced hybrid search with stale-request cancellation and keyword fallback.
+  useEffect(() => {
+    if (!open || !isHybridActive || !aiAccount) {
+      setIsHybridSearching(false);
+      return;
+    }
+    if (trimmedQuery.length < 2) {
+      setHybridResults([]);
+      setHybridNotice(null);
+      setIsHybridSearching(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const accountSignal = aiAccount.controller.signal;
+    const onAccountAbort = () => controller.abort();
+    if (accountSignal.aborted) {
+      setIsHybridSearching(false);
+      return;
+    }
+    accountSignal.addEventListener("abort", onAccountAbort, { once: true });
+
+    const timer = setTimeout(async () => {
+      setIsHybridSearching(true);
+      setHybridNotice(null);
+      try {
+        const result = await hybridSearchDocuments(
+          {
+            request_id: crypto.randomUUID(),
+            query: trimmedQuery,
+            limit: 8,
+          },
+          aiAccount.id,
+          controller.signal,
+        );
+        if (controller.signal.aborted) return;
+        setHybridResults(result.items);
+        setHybridMode(result.mode);
+        if (result.fallback_reason === "quota_exceeded") {
+          setHybridNotice("Semantic limit reached. Showing keyword matches.");
+        } else if (result.fallback_reason === "unavailable") {
+          setHybridNotice("Semantic search unavailable. Showing keyword matches.");
+        } else if (result.fallback_reason === "disabled") {
+          setHybridNotice("Showing keyword matches.");
+        }
+      } catch {
+        if (controller.signal.aborted) return;
+        const fallback = await searchDocuments({
+          query: trimmedQuery,
+          limit: 8,
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted || fallback.aborted) return;
+        setHybridResults(
+          fallback.data.map((doc) => ({
+            document_id: Number(doc.id),
+            title: doc.title,
+            subject: doc.subject ?? null,
+            module_id: doc.module_id ?? null,
+            category: doc.category,
+            slug: doc.slug ?? null,
+            snippet: "",
+            page_number: null,
+            score: 0,
+            match_type: "keyword",
+          })),
+        );
+        setHybridMode("keyword");
+        setHybridNotice("Semantic search unavailable. Showing keyword matches.");
+      } finally {
+        if (!controller.signal.aborted) setIsHybridSearching(false);
+      }
+    }, 400);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+      accountSignal.removeEventListener("abort", onAccountAbort);
+    };
+  }, [open, isHybridActive, aiAccount, trimmedQuery]);
+
+  const toggleSemanticMode = useCallback(() => {
+    if (!isSignedIn) {
+      onOpenChange(false);
+      openAuthPrompt("hybridSearch");
+      return;
+    }
+    setSearchMode(searchMode === "hybrid" ? "keyword" : "hybrid");
+    setActiveIndex(0);
+    inputRef.current?.focus();
+  }, [isSignedIn, onOpenChange, openAuthPrompt, searchMode, setSearchMode]);
 
   const closePalette = useCallback(() => {
     onOpenChange(false);
@@ -117,14 +266,36 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
     return fuse.search(normalizedQuery).map(result => result.item).slice(0, 8);
   }, [allSubjectItems, normalizedQuery]);
 
-  const documentItems = useMemo<CommandItem[]>(() => globalSearchResults.map((doc) => ({
-    id: `doc-${doc.id}`,
-    label: doc.title,
-    description: `${doc.subject} • Module ${doc.module_id || "N/A"} • ${doc.category}`,
-    section: "Documents",
-    icon: <FileText size={16} className="text-primary" aria-hidden="true" />,
-    action: () => navigateTo(documentHref(doc)),
-  })), [globalSearchResults, navigateTo]);
+  const documentItems = useMemo<CommandItem[]>(() => {
+    if (isHybridActive) {
+      return hybridResults.map((doc) => ({
+        id: `doc-${doc.document_id}`,
+        label: doc.title,
+        description: `${doc.subject || "Unknown"} • Module ${doc.module_id ?? "N/A"} • ${doc.category}`,
+        snippet: doc.snippet || undefined,
+        badge: MATCH_LABELS[doc.match_type],
+        pageNumber: doc.page_number ?? null,
+        section: "Documents",
+        icon: <FileText size={16} className="text-primary" aria-hidden="true" />,
+        action: () => navigateTo(documentHref({
+          id: doc.document_id,
+          title: doc.title,
+          subject: doc.subject,
+          module_id: doc.module_id,
+          category: doc.category,
+          slug: doc.slug,
+        })),
+      }));
+    }
+    return globalSearchResults.map((doc) => ({
+      id: `doc-${doc.id}`,
+      label: doc.title,
+      description: `${doc.subject} • Module ${doc.module_id || "N/A"} • ${doc.category}`,
+      section: "Documents",
+      icon: <FileText size={16} className="text-primary" aria-hidden="true" />,
+      action: () => navigateTo(documentHref(doc)),
+    }));
+  }, [globalSearchResults, hybridResults, isHybridActive, navigateTo]);
 
   const recentItems = useMemo<CommandItem[]>(() => history
     .filter((item) => !normalizedQuery || item.toLowerCase().includes(normalizedQuery))
@@ -214,6 +385,17 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
                 placeholder="Search documents, subjects, modules, actions..."
                 className="h-10 min-w-0 flex-1 bg-transparent text-lg font-semibold text-foreground outline-none placeholder:text-muted"
               />
+              {hybridAvailable && (
+                <button
+                  type="button"
+                  aria-pressed={searchMode === "hybrid"}
+                  onClick={toggleSemanticMode}
+                  className={`motion-hover motion-active inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold ${searchMode === "hybrid" ? "border-primary bg-primary/10 text-primary" : "border-border bg-background text-muted hover:bg-surface-hover hover:text-foreground"}`}
+                >
+                  <Sparkles size={13} aria-hidden="true" />
+                  <span>Semantic</span>
+                </button>
+              )}
               <kbd className="hidden rounded-lg border border-border bg-background px-2 py-1 font-mono text-xs font-bold text-muted sm:inline-flex">
                 {isMac ? "⌘K" : "Ctrl K"}
               </kbd>
@@ -226,14 +408,23 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
 
             <div id="command-palette-results" role="listbox" className="max-h-[68vh] overflow-y-auto p-2">
               <div aria-live="polite" className="sr-only">
-                {isSearching ? "Searching..." : `${items.length} results found`}
+                {activeSearching ? "Searching..." : `${items.length} results found`}
               </div>
-              {isSearching && normalizedQuery && (
+              {isHybridActive && trimmedQuery.length === 1 && (
+                <div className="p-3 text-xs font-semibold text-muted">Type at least 2 characters for semantic search.</div>
+              )}
+              {isHybridActive && hybridNotice && (
+                <div className="mx-2 mb-1 flex items-center justify-between rounded-lg border border-border bg-background px-3 py-1.5 text-xs font-semibold text-muted">
+                  <span>{hybridNotice}</span>
+                  <span>{MATCH_LABELS[hybridMode]}</span>
+                </div>
+              )}
+              {activeSearching && normalizedQuery && (
                 <div className="flex items-center gap-2 p-3 text-xs font-bold text-muted">
                   <InlineSpinner label="Searching" size={14} /> Searching documents
                 </div>
               )}
-              {!isSearching && normalizedQuery && documentItems.length === 0 && (
+              {!activeSearching && normalizedQuery && documentItems.length === 0 && !(isHybridActive && trimmedQuery.length < 2) && (
                 <div className="p-3 text-xs font-semibold text-muted">No documents found. Try a subject, module, or quick action.</div>
               )}
 
@@ -272,8 +463,21 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
                           >
                             <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background">{item.icon}</span>
                             <span className="min-w-0 flex-1">
-                              <span className="block truncate text-sm font-bold">{item.label}</span>
+                              <span className="flex items-center gap-2">
+                                <span className="truncate text-sm font-bold">{item.label}</span>
+                                {item.badge && (
+                                  <span className="shrink-0 rounded-md border border-border bg-background px-1.5 py-0.5 text-xs font-bold text-muted">
+                                    {item.badge}
+                                  </span>
+                                )}
+                                {item.pageNumber != null && (
+                                  <span className="shrink-0 text-xs font-semibold text-muted">
+                                    Page {item.pageNumber}
+                                  </span>
+                                )}
+                              </span>
                               {item.description && <span className="block truncate text-xs font-semibold text-muted">{item.description}</span>}
+                              {item.snippet && <span className="mt-0.5 line-clamp-2 block text-xs text-muted">{item.snippet}</span>}
                             </span>
                             {!item.historyEntry && <CornerDownLeft size={14} className={`shrink-0 ${isActive ? "text-primary" : "text-muted"}`} aria-hidden="true" />}
                           </button>
@@ -298,7 +502,7 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
                 </div>
               ))}
 
-              {!isSearching && items.length === 0 && (
+              {!activeSearching && items.length === 0 && (
                 <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
                   <Search size={24} className="text-muted" aria-hidden="true" />
                   <p className="mt-3 text-sm font-bold text-foreground">No commands found</p>

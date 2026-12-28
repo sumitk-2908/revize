@@ -91,7 +91,12 @@ def setup(monkeypatch):
 
 
 def test_public_boundary(test_client):
-    assert set(test_client.get(ROOT + "/status").json()) == {"chat", "tutor", "grading"}
+    assert set(test_client.get(ROOT + "/status").json()) == {
+        "chat",
+        "tutor",
+        "grading",
+        "hybrid_search",
+    }
     assert test_client.get(ROOT + "/quota").status_code == 401
     assert test_client.post(URL, json=QUESTION).status_code == 401
     assert test_client.get(ROOT + "/admin/usage").status_code == 401
@@ -339,6 +344,7 @@ def test_tutor_switches(test_client, tutor, monkeypatch):
         "chat": False,
         "tutor": True,
         "grading": False,
+        "hybrid_search": False,
     }
     assert post_tutor(test_client, "grade", answer="a", question="q").status_code == 503
     monkeypatch.setattr(chat.settings, "AI_TUTOR_ENABLED", False)

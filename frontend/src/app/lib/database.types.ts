@@ -669,6 +669,7 @@ export type Database = {
           created_at: string
           document_id: number
           embedding_model: string | null
+          embedding_profile: string | null
           generation_id: string | null
           heading: string | null
           id: string
@@ -687,6 +688,7 @@ export type Database = {
           created_at?: string
           document_id: number
           embedding_model?: string | null
+          embedding_profile?: string | null
           generation_id?: string | null
           heading?: string | null
           id?: string
@@ -704,6 +706,7 @@ export type Database = {
           created_at?: string
           document_id?: number
           embedding_model?: string | null
+          embedding_profile?: string | null
           generation_id?: string | null
           heading?: string | null
           id?: string
@@ -1708,6 +1711,31 @@ export type Database = {
           slug: string
           snippet: string
           subject: string
+          title: string
+        }[]
+      }
+      search_documents_hybrid: {
+        Args: {
+          p_category?: string | null
+          p_embedding_profile?: string | null
+          p_match_count?: number
+          p_query_embedding?: string | null
+          p_query_text: string
+          p_rrf_k?: number
+          p_subject?: string | null
+        }
+        Returns: {
+          category: string
+          document_id: number
+          match_type: string
+          module_id: number | null
+          page_number: number | null
+          score: number
+          slug: string | null
+          snippet_content: string
+          source_end: number
+          source_start: number
+          subject: string | null
           title: string
         }[]
       }

@@ -33,17 +33,24 @@ class Settings(BaseSettings):
     LLM_FALLBACK_MODEL: str | None = None
 
     # Optional embeddings provider for hybrid semantic + FTS search (pgvector).
-    # When unset, search and RAG gracefully use PostgreSQL FTS / BM25 ranking.
+    # When unset or disabled, search and RAG gracefully use PostgreSQL FTS ranking.
+    EMBEDDINGS_ENABLED: bool = False
     EMBEDDINGS_API_KEY: str | None = None
     EMBEDDINGS_BASE_URL: str | None = None
     EMBEDDINGS_MODEL: str = "text-embedding-3-small"
-    EMBEDDINGS_DIMENSIONS: int = 1536
+    EMBEDDINGS_MODEL_VERSION: str = "v1"
+    EMBEDDINGS_DIMENSIONS: int = Field(1536, ge=1, le=4096)
+    EMBEDDINGS_MONTHLY_USD: float = Field(0, ge=0, allow_inf_nan=False)
+    EMBEDDINGS_MAX_USD_PER_MILLION: float = Field(0, ge=0, allow_inf_nan=False)
 
     # Server-side daily request quota per signed-in user for live student AI calls.
     AI_CHAT_ENABLED: bool = False
     AI_TUTOR_ENABLED: bool = False
     AI_GRADING_ENABLED: bool = False
+    AI_HYBRID_SEARCH_ENABLED: bool = False
     AI_DAILY_REQUEST_LIMIT_PER_USER: int = 5
+    AI_SEARCH_DAILY_LIMIT_PER_USER: int = 30
+    AI_SEARCH_RPM_PER_USER: int = 10
     AI_ADMIN_DAILY_LIMIT: int = 20
     AI_INDEX_DAILY_LIMIT: int = 20
     AI_GROQ_RPM: int = 10

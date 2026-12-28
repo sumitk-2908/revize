@@ -30,6 +30,8 @@ def _limits():
         "student": settings.AI_DAILY_REQUEST_LIMIT_PER_USER,
         "admin": settings.AI_ADMIN_DAILY_LIMIT,
         "index": settings.AI_INDEX_DAILY_LIMIT,
+        "search": settings.AI_SEARCH_DAILY_LIMIT_PER_USER,
+        "search_rpm": settings.AI_SEARCH_RPM_PER_USER,
         "month": settings.AI_MONTHLY_TOKEN_BUDGET,
         "rpm": settings.AI_GROQ_RPM,
         "rpd": settings.AI_GROQ_RPD,
@@ -37,6 +39,8 @@ def _limits():
         "tpd": settings.AI_GROQ_TPD,
         "usd": settings.AI_FALLBACK_MONTHLY_USD,
         "rate": settings.AI_FALLBACK_MAX_USD_PER_MILLION,
+        "emb_usd": settings.EMBEDDINGS_MONTHLY_USD,
+        "emb_rate": settings.EMBEDDINGS_MAX_USD_PER_MILLION,
     }
 
 
@@ -81,7 +85,7 @@ async def _transition(op, **data):
 class Action:
     request_id: str
     actor_id: str
-    document_id: int
+    document_id: int | None
     started: float = field(default_factory=time.monotonic)
     first_token_ms: int | None = None
     draft_id: str | None = None
@@ -182,10 +186,10 @@ async def reserve(
     actor_id: str,
     client_request_id: UUID,
     feature: str,
-    document_id: int,
-    source_revision: str,
     tokens: int,
     payload: dict,
+    document_id: int | None = None,
+    source_revision: str | None = None,
     session_id: str | None = None,
 ):
     started = time.monotonic()
