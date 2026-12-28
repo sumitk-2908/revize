@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import {
   Search, Moon, Sun, PanelLeft, PanelLeftClose,
-  Bell, CheckCheck, Plus, Sparkles
+  Bell, CheckCheck, Plus
 } from "lucide-react";
 import { useSidebar } from "@/app/context/SidebarContext";
 import { useTheme } from "@/app/context/ThemeContext";
@@ -88,21 +88,47 @@ export const TopBar = () => {
             onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
             className="group flex items-center gap-2.5 rounded-xl p-0.5 text-left sm:gap-3"
           >
-            <span className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-2xl shadow-[0_5px_14px_color-mix(in_srgb,var(--brand-teal)_20%,transparent),0_0_0_1px_color-mix(in_srgb,var(--brand-teal)_28%,transparent)] transition-transform duration-200 group-hover:scale-105 md:size-11">
+            <span className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl shadow-sm transition-transform duration-200 group-hover:scale-105 md:size-11">
               <img
                 src="/mascot/revize-header-mark.svg"
                 alt=""
                 aria-hidden="true"
                 className="size-full object-contain transition-opacity duration-200 group-hover:opacity-15"
               />
-              <span className="absolute inset-0 flex items-center justify-center text-white opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+              <span className="absolute inset-0 flex items-center justify-center rounded-xl bg-surface-hover/80 text-foreground opacity-0 transition-opacity duration-200 group-hover:opacity-100">
                 {sidebarCollapsed ? <PanelLeft size={20} /> : <PanelLeftClose size={20} />}
               </span>
             </span>
             <span className="relative hidden h-10 w-[118px] leading-none sm:block md:w-[130px]">
-              <span className="absolute top-1/2 inline-flex -translate-y-1/2 items-start bg-none text-[23px] font-extrabold tracking-[-0.055em] text-[var(--brand-wordmark)] transition-opacity duration-200 group-hover:opacity-0 md:text-[26px] dark:bg-linear-to-br dark:from-[var(--brand-gold-start)] dark:via-[var(--brand-gold-mid)] dark:to-[var(--brand-gold-end)] dark:bg-clip-text dark:text-transparent">
-                Revize
-                <Sparkles aria-hidden="true" className="-mt-1 ml-0.5 size-3.5 text-[var(--brand-gold-mid)] drop-shadow-sm md:-mt-1.5 md:size-4" strokeWidth={2.5} />
+              <span
+                className="absolute top-1/2 inline-flex -translate-y-1/2 items-baseline text-3xl leading-none font-extrabold tracking-tight whitespace-nowrap text-[var(--brand-wordmark)] transition-opacity duration-200 group-hover:opacity-0 md:text-[26px]"
+              >
+                <span aria-hidden="true">Rev</span>
+                <svg
+                  aria-hidden="true"
+                  width="10"
+                  height="26"
+                  viewBox="0 0 10 26"
+                  className="mx-px inline-block shrink-0 translate-y-0.75"
+                >
+                  <path
+                    d="M1.4 1.6 Q1.4 0.8 2.2 0.8 H7.8 Q8.6 0.8 8.6 1.6 V24.2 L5 20.1 L1.4 24.2 Z"
+                    fill="var(--brand-ribbon)"
+                  />
+                  <circle cx="5" cy="4.6" r="1.3" fill="var(--brand-ribbon-cut)" />
+                  <line
+                    x1="2.8"
+                    y1="8.2"
+                    x2="7.2"
+                    y2="8.2"
+                    stroke="var(--brand-ribbon-cut)"
+                    strokeWidth="1"
+                    strokeOpacity="0.48"
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <span aria-hidden="true">ze</span>
+                <span className="sr-only">Revize</span>
               </span>
               <span className="absolute top-1/2 -translate-y-1/2 whitespace-nowrap text-sm font-extrabold tracking-tight text-muted opacity-0 transition-opacity duration-200 group-hover:opacity-100">
                 {sidebarCollapsed ? "Open sidebar" : "Close sidebar"}

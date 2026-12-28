@@ -29,6 +29,8 @@
   /* Revize identity — readable against light surfaces */
   --brand-teal: #075968;
   --brand-wordmark: #075968;
+  --brand-ribbon: #d94f3d;
+  --brand-ribbon-cut: #ffffff;
   --brand-gold-start: #9a681b;
   --brand-gold-mid: #b87916;
   --brand-gold-end: #80500f;
@@ -56,9 +58,11 @@
   --primary-foreground: #09090b;
   --accent: #312e81;
 
-  /* Revize identity — warm metallic wordmark from the reference */
+  /* Revize identity — warm cream wordmark & coral ribbon bookmark */
   --brand-teal: #075968;
-  --brand-wordmark: #e9c36f;
+  --brand-wordmark: #f4f1ea;
+  --brand-ribbon: #f07b67;
+  --brand-ribbon-cut: #111113;
   --brand-gold-start: #f2d58a;
   --brand-gold-mid: #c9912e;
   --brand-gold-end: #f0ce7a;
@@ -144,11 +148,7 @@ body {
 }
 
 .dark .brand-wordmark {
-  background-image: linear-gradient(105deg, var(--brand-gold-start) 5%, var(--brand-gold-mid) 52%, var(--brand-gold-end) 95%);
-  background-clip: text;
-  -webkit-background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
+  color: var(--brand-wordmark);
 }
 
 .brand-sparkle {

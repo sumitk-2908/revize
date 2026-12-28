@@ -6,7 +6,7 @@
   "id": "/?source=pwa",
   "display": "standalone",
   "background_color": "#0a0a0b",
-  "theme_color": "#ff694d",
+  "theme_color": "#1a222b",
   "orientation": "portrait-primary",
   "categories": [
     "education",
