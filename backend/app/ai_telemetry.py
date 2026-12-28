@@ -1,51 +1,65 @@
-"""AI observability helpers: cost estimation, usage logging, and daily quotas.
+"""Best-effort provider attempt telemetry and administrative reporting."""
 
-All writes here are best-effort so a missing migration or transient database
-issue never breaks a student's study request.
-"""
-
-from datetime import datetime, timezone
+import logging
+from decimal import Decimal
 from typing import Any
 
 from app.config import settings
 from app.db import supabase
 
-# Approximate per-million-token pricing (USD) for dashboard cost estimation.
-# Entries match by substring against the returned model identifier.
-_MODEL_PRICING_PER_M: tuple[tuple[str, float, float], ...] = (
-    ("deepseek-v4.1-flash", 0.15, 0.60),
-    ("deepseek-flash", 0.15, 0.60),
-    ("deepseek-v4-flash", 0.15, 0.60),
-    ("gpt-oss-20b", 0.075, 0.30),
-    ("gpt-oss-120b", 0.15, 0.60),
-    ("text-embedding-3-small", 0.02, 0.0),
-    ("text-embedding-3-large", 0.13, 0.0),
+logger = logging.getLogger(__name__)
+
+# USD per million input and output tokens, with the price list's effective date.
+_MODEL_PRICES = {
+    ("groq", "openai/gpt-oss-20b"): ("2026-12-27", Decimal("0.17"), Decimal("0.36")),
+    ("groq", "openai/gpt-oss-120b"): ("2026-12-27", Decimal("0.33"), Decimal("0.71")),
+    ("openai", "text-embedding-3-small"): ("2026-12-27", Decimal("0.02"), Decimal(0)),
+    ("openai", "text-embedding-3-large"): ("2026-12-27", Decimal("0.13"), Decimal(0)),
+}
+_ERROR_CODES = frozenset(
+    {
+        "cancelled",
+        "interrupted",
+        "invalid_output",
+        "rate_limited",
+        "rejected",
+        "timeout",
+        "truncated",
+        "unavailable",
+    }
 )
 
 
 def estimate_cost_usd(
-    model: str | None,
+    provider: str,
+    model: str,
     prompt_tokens: int | None,
     completion_tokens: int | None,
 ) -> float | None:
-    """Estimate USD cost for one LLM call, or None when pricing is unknown."""
-    if not model:
+    """Estimate list-price cost for known models with sufficient usage data."""
+    pricing = _MODEL_PRICES.get((provider, model))
+    if pricing is None:
         return None
-    normalized = model.lower()
-    for needle, input_rate, output_rate in _MODEL_PRICING_PER_M:
-        if needle in normalized:
-            in_cost = (max(0, prompt_tokens or 0) / 1_000_000) * input_rate
-            out_cost = (max(0, completion_tokens or 0) / 1_000_000) * output_rate
-            return round(in_cost + out_cost, 6)
-    return None
+    _, input_rate, output_rate = pricing
+    if any(
+        (bool(rate) if tokens is None else type(tokens) is not int or tokens < 0)
+        for rate, tokens in ((input_rate, prompt_tokens), (output_rate, completion_tokens))
+    ):
+        return None
+    return float(
+        ((prompt_tokens or 0) * input_rate + (completion_tokens or 0) * output_rate) / 1_000_000
+    )
 
 
 def log_ai_usage(
     *,
+    request_id: str,
+    attempt_number: int,
     feature: str,
     provider: str,
     model: str,
     status: str,
+    is_fallback: bool = False,
     user_id: str | None = None,
     document_id: int | None = None,
     prompt_tokens: int | None = None,
@@ -54,11 +68,14 @@ def log_ai_usage(
     latency_ms: int | None = None,
     error_code: str | None = None,
 ) -> None:
-    """Persist one row to `ai_usage_logs`. Never raises."""
-    if total_tokens is None and (prompt_tokens is not None or completion_tokens is not None):
-        total_tokens = (prompt_tokens or 0) + (completion_tokens or 0)
+    """Persist a provider attempt without exposing database errors or AI inputs."""
+    if total_tokens is None and prompt_tokens is not None and completion_tokens is not None:
+        total_tokens = prompt_tokens + completion_tokens
 
+    pricing = _MODEL_PRICES.get((provider, model))
     row: dict[str, Any] = {
+        "request_id": request_id,
+        "attempt_number": attempt_number,
         "user_id": user_id,
         "document_id": document_id,
         "feature": feature,
@@ -69,82 +86,42 @@ def log_ai_usage(
         "total_tokens": total_tokens,
         "latency_ms": latency_ms,
         "status": status,
-        "error_code": error_code[:120] if error_code else None,
-        "estimated_cost_usd": estimate_cost_usd(model, prompt_tokens, completion_tokens),
+        "is_fallback": is_fallback,
+        "error_code": (
+            error_code if error_code in _ERROR_CODES or error_code is None else "unknown_error"
+        ),
+        "usage_source": (
+            "provider"
+            if any(
+                tokens is not None
+                for tokens in (prompt_tokens, completion_tokens, total_tokens)
+            )
+            else "unknown"
+        ),
+        "price_version": pricing[0] if pricing else None,
+        "estimated_cost_usd": estimate_cost_usd(
+            provider, model, prompt_tokens, completion_tokens
+        ),
     }
 
     try:
         supabase.table("ai_usage_logs").insert(row).execute()
-    except Exception as exc:
-        print(f"Warning: could not write ai_usage_logs ({feature}): {exc}")
+    except Exception:  # noqa: BLE001 - Reporting failures must not affect inference.
+        logger.warning("Could not write AI usage log")
 
 
-_QUOTA_FEATURES = ("rag_chat", "tutor_explain", "tutor_practice", "tutor_grade")
-
-
-def check_user_daily_quota(user_id: str | None) -> tuple[bool, int, int]:
-    """Check today's UTC live-AI request count against the configured limit.
-
-    Returns ``(allowed, used_today, daily_limit)``. Fails open if the usage
-    table has not been migrated yet so a schema rollout never locks students out.
-    """
-    limit = max(1, int(settings.AI_DAILY_REQUEST_LIMIT_PER_USER))
-    if not user_id:
-        return False, 0, limit
-
-    start_of_day = datetime.now(timezone.utc).replace(
-        hour=0, minute=0, second=0, microsecond=0
-    ).isoformat()
-
-    try:
-        response = (
-            supabase.table("ai_usage_logs")
-            .select("id", count="exact")
-            .eq("user_id", user_id)
-            .in_("feature", list(_QUOTA_FEATURES))
-            .in_("status", ["success", "fallback"])
-            .gte("created_at", start_of_day)
-            .execute()
-        )
-        used = int(response.count or 0)
-        return used < limit, used, limit
-    except Exception as exc:
-        print(f"Warning: quota check skipped (ai_usage_logs unavailable): {exc}")
-        return True, 0, limit
-
-
-def get_usage_summary(days: int = 30) -> dict[str, Any]:
-    """Return aggregated AI observability metrics from `get_ai_usage_summary`."""
+def get_usage_summary(days: int = 30) -> dict[str, Any] | None:
+    """Return current usage metrics, or None when the report is unavailable."""
     bounded_days = max(1, min(int(days), 365))
     try:
-        response = supabase.rpc("get_ai_usage_summary", {"p_days": bounded_days}).execute()
-        data = response.data
-        if isinstance(data, dict):
-            data["monthly_token_budget"] = settings.AI_MONTHLY_TOKEN_BUDGET
-            data["daily_user_limit"] = settings.AI_DAILY_REQUEST_LIMIT_PER_USER
-            return data
-    except Exception as exc:
-        print(f"Warning: get_ai_usage_summary RPC failed: {exc}")
-
+        data = supabase.rpc("get_ai_usage_summary", {"p_days": bounded_days}).execute().data
+    except Exception:  # noqa: BLE001 - The report is unavailable for any database failure.
+        logger.warning("Could not read AI usage summary")
+        return None
+    if not isinstance(data, dict) or not data.get("generated_at"):
+        return None
     return {
-        "days": bounded_days,
+        **data,
         "monthly_token_budget": settings.AI_MONTHLY_TOKEN_BUDGET,
         "daily_user_limit": settings.AI_DAILY_REQUEST_LIMIT_PER_USER,
-        "totals": {
-            "total_requests": 0,
-            "success_count": 0,
-            "fallback_count": 0,
-            "error_count": 0,
-            "rate_limited_count": 0,
-            "prompt_tokens": 0,
-            "completion_tokens": 0,
-            "total_tokens": 0,
-            "estimated_cost_usd": 0.0,
-            "avg_latency_ms": 0,
-            "p95_latency_ms": 0,
-        },
-        "by_feature": [],
-        "by_provider": [],
-        "daily": [],
-        "recent_events": [],
     }

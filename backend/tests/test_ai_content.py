@@ -13,7 +13,7 @@ from unittest.mock import patch
 import pytest
 from jose import jwt
 
-from app import llm
+from app import ai_admission, llm
 from app.auth import verify_admin, verify_token
 from app.main import app
 from app.routers import ai_content
@@ -113,6 +113,10 @@ class _FakeSupabase:
 
     def respond(self, query: _Query) -> _Response:
         if query.verb == "rpc":
+            if query.payload.get("p_op") == "save":
+                data = query.payload["p_data"]
+                return _Response({"draft": {"id": ADMIN_ID, "version": 3,
+                    "model": data["model"], "payload": data["draft"]}})
             return _Response(self.rpc_result)
 
         result = self._handlers.get((query.table_name, query.verb), _Response([]))
@@ -156,6 +160,8 @@ def _wire(store: _FakeSupabase, *, document: Optional[dict] = None, highest_vers
 def store(monkeypatch):
     fake = _FakeSupabase()
     monkeypatch.setattr(ai_content, "supabase", fake)
+    monkeypatch.setattr(ai_admission, "supabase", fake)
+    fake.rpc_result = {"id": ADMIN_ID, "state": "reserved"}
     return fake
 
 
@@ -465,7 +471,7 @@ def test_generate_is_502_when_the_model_returns_nothing_usable(store, as_admin, 
     monkeypatch.setattr(llm, "is_configured", lambda: True)
 
     async def _nothing(kind, content_text, *, title=None):
-        return None
+        return llm.LLMFailure("invalid_output")
 
     monkeypatch.setattr(llm, "generate", _nothing)
 
@@ -494,6 +500,7 @@ def test_generate_stores_a_draft_with_the_model_that_answered(store, as_admin, t
             data=llm.DocumentSummary(**_SUMMARY),
             model="openai/gpt-oss-20b",
             total_tokens=987,
+            sampled=True,
         )
 
     monkeypatch.setattr(llm, "generate", _fake_generate)
@@ -504,9 +511,9 @@ def test_generate_stores_a_draft_with_the_model_that_answered(store, as_admin, t
 
     assert response.status_code == 200
     assert seen["title"] == "DSD Module 1", "the title steers the summary"
-    row = store.calls_to("document_ai_content", "insert")[0].payload
-    assert row["status"] == "draft", "generated output is never auto-published"
-    assert row["source"] == "generated"
+    assert [params["p_op"] for _, params in store.rpc_calls] == ["reserve", "save"]
+    row = response.json()["version"]
+    assert "excerpts" in row["payload"]["coverage_warning"]
     assert row["model"] == "openai/gpt-oss-20b"
     assert row["version"] == 3
 
@@ -651,3 +658,39 @@ def test_listing_reports_no_content_text_without_downloading_it(store, as_admin,
     assert "content_text" not in (count_query.columns or "")
     # NULL is not enough: the pre-OCR extractor stored whitespace-only text layers.
     assert "[[:space:]]" in count_query.filters["or"]
+
+
+@pytest.mark.parametrize("reply, expected", [
+    (None, 503),
+    ({"error": "conflict"}, 409),
+    ({"state": "rate_limited", "reset_at": "2031-01-01T00:00:00+00:00"}, 429),
+    ({"repeat": True, "state": "dispatched", "id": ADMIN_ID}, 202),
+])
+def test_no_inference_on_failed_or_replayed_admission(
+    store, as_admin, test_client, monkeypatch, reply, expected
+):
+    _wire(store, document={**DOCUMENT, "content_text": "private", "ai_revision": ADMIN_ID})
+    store.rpc_result = reply
+    monkeypatch.setattr(llm, "is_configured", lambda: True)
+    with patch.object(llm, "generate") as generate:
+        response = test_client.post("/api/v1/documents/12/ai-content/generate",
+                                    json={"kind": "quiz", "client_request_id": ADMIN_ID})
+    generate.assert_not_called()
+    assert response.status_code == expected
+    if expected == 429:
+        assert int(response.headers["Retry-After"]) >= 1
+        assert "X-RateLimit-Reset" in response.headers
+    assert "private" not in str(store.rpc_calls)
+    assert store.rpc_calls[0][1]["p_data"]["actor_id"] == ADMIN_ID
+
+
+def test_replayed_draft_never_regenerates(store, as_admin, test_client, monkeypatch):
+    _wire(store, document={**DOCUMENT, "content_text": "private", "ai_revision": ADMIN_ID})
+    store.rpc_result = {"repeat": True, "state": "success", "draft_id": ADMIN_ID}
+    store.on("document_ai_content", "select", _Response([{"id": ADMIN_ID, "version": 3}]))
+    monkeypatch.setattr(llm, "is_configured", lambda: True)
+    with patch.object(llm, "generate") as generate:
+        response = test_client.post("/api/v1/documents/12/ai-content/generate",
+                                    json={"kind": "quiz", "client_request_id": ADMIN_ID})
+    generate.assert_not_called()
+    assert response.json()["version"]["version"] == 3

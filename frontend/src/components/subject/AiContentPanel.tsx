@@ -211,6 +211,9 @@ export default function AiContentPanel({ documentId, title }: { documentId: numb
 
                                 <div className="rounded-xl border border-border bg-background p-4">
                                     <div className="mb-3 flex items-center gap-2 text-xs font-bold text-muted"><Eye size={14} /> Preview</div>
+                                    {typeof previewPayload.coverage_warning === "string" && (
+                                        <p className="mb-3 text-sm text-warning">{previewPayload.coverage_warning}</p>
+                                    )}
                                     {selected && kind === "summary" && (
                                         <div className="space-y-3 text-sm text-foreground">
                                             <p className="whitespace-pre-wrap leading-6">{String(previewPayload.summary ?? "")}</p>

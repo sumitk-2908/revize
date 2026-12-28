@@ -1,67 +1,95 @@
-"""Tests for app.llm.
+"""Offline generation contracts using HTTPX with scripted transports."""
 
-Every test stubs `httpx.AsyncClient`, so the suite needs no API key and makes no
-network call. That matters beyond CI hygiene: the failure modes worth testing
-here are rate limits and malformed model output, neither of which you can
-provoke on demand against the real provider.
-"""
-
+import asyncio
 import json
+from types import SimpleNamespace
 
 import httpx
 import pytest
-
 from app import llm
-
+from fastapi import HTTPException
 
 # --------------------------------------------------------------------------
 # Harness
 # --------------------------------------------------------------------------
 
 
-class _FakeClient:
-    """Stands in for httpx.AsyncClient, replaying a scripted response list."""
+@pytest.fixture(autouse=True)
+def usage(monkeypatch):
+    from app.config import Settings
 
-    def __init__(self, script, recorder):
-        self._script = script
-        self._recorder = recorder
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc_info):
-        return False
-
-    async def post(self, url, headers=None, json=None):
-        self._recorder.append({"url": url, "headers": headers or {}, "body": json})
-        if not self._script:
-            raise AssertionError("app.llm made more requests than the test scripted")
-        nxt = self._script.pop(0)
-        if isinstance(nxt, Exception):
-            raise nxt
-        return nxt
+    monkeypatch.setenv("LLM_API_KEY", "stale")
+    monkeypatch.setenv("LLM_BASE_URL", "https://stale.test")
+    for name in Settings.model_fields:
+        if name.startswith(("GROQ_", "LLM_GROQ_", "LLM_FALLBACK_", "EMBEDDINGS_", "AI_FALLBACK_")):
+            monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(
+        llm, "settings", Settings(_env_file=None, DATABASE_URL="test", SECRET_KEY="test")
+    )
+    monkeypatch.setattr(llm, "_cooldowns", {})
+    calls = []
+    monkeypatch.setattr(llm.ai_telemetry, "log_ai_usage", lambda **kwargs: calls.append(kwargs))
+    return calls
 
 
-def _install(monkeypatch, *script, groq="groq-key", fallback=None):
-    """Point app.llm at a scripted transport and return the request recorder."""
+@pytest.fixture(autouse=True)
+def admission():
+    dispatches = []
+    accounts = []
+    tokens = []
+
+    async def dispatch(provider, model, reserved_tokens):
+        dispatches.append((provider, model, reserved_tokens))
+        return len(dispatches)
+
+    async def account(number, usage):
+        accounts.append((number, usage.copy()))
+
+    action = SimpleNamespace(
+        request_id="7c20c9f9-5098-4d54-9cb8-f96555502bc9",
+        actor_id="754fb423-2744-47a2-9d48-43a81501edf9",
+        document_id=12,
+        dispatch=dispatch,
+        account=account,
+        first_token=lambda: tokens.append(True),
+        dispatches=dispatches,
+        accounts=accounts,
+        tokens=tokens,
+    )
+    token = llm.ai_admission.current.set(action)
+    try:
+        yield action
+    finally:
+        llm.ai_admission.current.reset(token)
+
+
+def _install(monkeypatch, *script, groq="groq-key", fallback=False):
     recorder = []
     remaining = list(script)
 
-    monkeypatch.setattr(
-        llm.httpx, "AsyncClient", lambda **_kwargs: _FakeClient(remaining, recorder)
-    )
-    monkeypatch.setattr(llm.settings, "GROQ_API_KEY", groq)
+    def handle(request):
+        recorder.append(
+            {
+                "url": str(request.url),
+                "headers": request.headers,
+                "body": json.loads(request.content),
+            }
+        )
+        assert remaining, "unexpected request"
+        response = remaining.pop(0)
+        if isinstance(response, BaseException):
+            raise response
+        return response
 
+    monkeypatch.setattr(llm, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handle)))
+    llm.settings.GROQ_API_KEY = groq
+    llm.settings.LLM_FALLBACK_API_KEY = "fallback-key"
+    llm.settings.LLM_FALLBACK_BASE_URL = "https://api.openai.com/v1/"
+    llm.settings.LLM_FALLBACK_MODEL = "gpt-5.4-mini"
     if fallback:
-        monkeypatch.setattr(llm.settings, "LLM_FALLBACK_API_KEY", "fallback-key")
-        # Trailing slash on purpose: the module must normalise it.
-        monkeypatch.setattr(llm.settings, "LLM_FALLBACK_BASE_URL", "https://fallback.test/v1/")
-        monkeypatch.setattr(llm.settings, "LLM_FALLBACK_MODEL", "fallback-model")
-    else:
-        monkeypatch.setattr(llm.settings, "LLM_FALLBACK_API_KEY", None)
-        monkeypatch.setattr(llm.settings, "LLM_FALLBACK_BASE_URL", None)
-        monkeypatch.setattr(llm.settings, "LLM_FALLBACK_MODEL", None)
-
+        llm.settings.LLM_FALLBACK_ENABLED = True
+        llm.settings.AI_FALLBACK_MONTHLY_USD = 1
+        llm.settings.AI_FALLBACK_MAX_USD_PER_MILLION = 5
     return recorder
 
 
@@ -113,27 +141,27 @@ _QUIZ_ONE = {
 
 
 @pytest.mark.asyncio
-async def test_returns_none_and_makes_no_call_when_unconfigured(monkeypatch):
+async def test_returns_failure_and_makes_no_call_when_unconfigured(monkeypatch):
     recorder = _install(monkeypatch, groq=None)
 
     assert llm.is_configured() is False
-    assert await llm.summarise_document("Plenty of text here.") is None
+    assert isinstance(await llm.summarise_document("Plenty of text here."), llm.LLMFailure)
     assert recorder == []
 
 
 @pytest.mark.asyncio
-async def test_is_configured_true_with_only_a_fallback(monkeypatch):
+async def test_is_configured_false_with_only_a_fallback(monkeypatch):
     _install(monkeypatch, groq=None, fallback=True)
-    assert llm.is_configured() is True
+    assert llm.is_configured() is False
 
 
 @pytest.mark.asyncio
 async def test_blank_text_short_circuits_before_any_request(monkeypatch):
     recorder = _install(monkeypatch)
 
-    assert await llm.summarise_document("   \n\t ") is None
-    assert await llm.generate_flashcards("") is None
-    assert await llm.generate_quiz("\n") is None
+    assert isinstance(await llm.summarise_document("   \n\t "), llm.LLMFailure)
+    assert isinstance(await llm.generate_flashcards(""), llm.LLMFailure)
+    assert isinstance(await llm.generate_quiz("\n"), llm.LLMFailure)
     assert recorder == []
 
 
@@ -167,11 +195,12 @@ async def test_request_targets_groq_with_strict_schema_and_reasoning_knobs(monke
     assert sent["headers"]["Authorization"] == "Bearer groq-key"
 
     body = sent["body"]
-    assert body["model"] == llm.settings.LLM_MODEL_FAST
-    assert body["max_completion_tokens"] == 1_200
+    assert body["model"] == llm.settings.LLM_GROQ_MODEL_FAST
+    assert body["max_completion_tokens"] == 2_000
     assert "max_tokens" not in body, "max_tokens is deprecated on Groq"
     assert body["reasoning_effort"] == "low"
-    assert body["reasoning_format"] == "hidden"
+    assert "reasoning_format" not in body
+    assert body["include_reasoning"] is False
 
     schema_block = body["response_format"]["json_schema"]
     assert body["response_format"]["type"] == "json_schema"
@@ -186,11 +215,11 @@ async def test_request_targets_groq_with_strict_schema_and_reasoning_knobs(monke
 async def test_flashcards_and_quiz_use_the_strong_model(monkeypatch):
     recorder = _install(monkeypatch, _ok({"cards": [{"question": "q", "answer": "a"}]}))
     await llm.generate_flashcards("Content.")
-    assert recorder[0]["body"]["model"] == llm.settings.LLM_MODEL_STRONG
+    assert recorder[0]["body"]["model"] == llm.settings.LLM_GROQ_MODEL_STRONG
 
     recorder = _install(monkeypatch, _ok(_QUIZ_ONE))
     await llm.generate_quiz("Content.")
-    assert recorder[0]["body"]["model"] == llm.settings.LLM_MODEL_STRONG
+    assert recorder[0]["body"]["model"] == llm.settings.LLM_GROQ_MODEL_STRONG
 
 
 # --------------------------------------------------------------------------
@@ -199,15 +228,15 @@ async def test_flashcards_and_quiz_use_the_strong_model(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_input_is_clipped_to_the_per_minute_budget(monkeypatch):
+async def test_input_is_sampled_across_document(monkeypatch):
     recorder = _install(monkeypatch, _ok(_SUMMARY))
 
-    body_text = "A" * (llm.MAX_LLM_INPUT_CHARS + 5_000) + "TAIL-MARKER"
-    await llm.summarise_document(body_text)
+    body_text = "HEAD" + "A" * 10000 + "MID" + "A" * 10000 + "TAIL-MARKER"
+    assert (await llm.summarise_document(body_text)).sampled
 
     prompt = recorder[0]["body"]["messages"][1]["content"]
-    assert "TAIL-MARKER" not in prompt
-    assert prompt.count("A") == llm.MAX_LLM_INPUT_CHARS
+    assert all(marker in prompt for marker in ("HEAD", "MID", "TAIL-MARKER"))
+    assert llm.budget.estimate(recorder[0]["body"]) <= 4000
 
 
 @pytest.mark.asyncio
@@ -225,120 +254,57 @@ async def test_text_within_the_cap_is_sent_whole(monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", [429, 500, 502, 503])
-async def test_rate_limit_and_server_errors_fall_through_to_the_fallback(monkeypatch, status):
-    recorder = _install(
+@pytest.mark.parametrize("status", [400, 401, 403, 429])
+async def test_terminal(monkeypatch, status):
+    calls = _install(
         monkeypatch,
-        httpx.Response(status, json={"error": "nope"}, headers={"Retry-After": "60"}),
-        _ok(_SUMMARY, model="fallback-model"),
+        httpx.Response(
+            status, text="unsupported json_schema strict", headers={"Retry-After": "60"}
+        ),
         fallback=True,
     )
-
-    result = await llm.summarise_document("Content.")
-
-    assert result is not None
-    assert result.model == "fallback-model"
-    assert len(recorder) == 2
-    assert recorder[1]["url"] == "https://fallback.test/v1/chat/completions"
-    assert recorder[1]["headers"]["Authorization"] == "Bearer fallback-key"
+    failure = await llm.summarise_document("Content.")
+    assert failure.status == status
+    if status == 429:
+        assert failure.retry_after == 60
+        assert (await llm.generate_quiz("Content.")).code == "rate_limited"
+    assert len(calls) == 1
 
 
 @pytest.mark.asyncio
-async def test_fallback_request_omits_groq_only_parameters(monkeypatch):
-    recorder = _install(
-        monkeypatch,
-        httpx.Response(429, json={}),
-        _ok(_SUMMARY, model="fallback-model"),
-        fallback=True,
-    )
-
-    await llm.summarise_document("Content.")
-
-    fallback_body = recorder[1]["body"]
-    assert "reasoning_effort" not in fallback_body
-    assert "reasoning_format" not in fallback_body
-    assert fallback_body["model"] == "fallback-model"
-
-
-@pytest.mark.asyncio
-async def test_transport_error_moves_to_the_fallback(monkeypatch):
-    recorder = _install(
-        monkeypatch,
-        httpx.ConnectError("dns is having a day"),
-        _ok(_SUMMARY, model="fallback-model"),
-        fallback=True,
-    )
-
-    result = await llm.summarise_document("Content.")
-
-    assert result is not None
-    assert len(recorder) == 2
+@pytest.mark.parametrize("enabled", [False, True])
+async def test_outage(monkeypatch, enabled, usage, admission):
+    calls = _install(monkeypatch, httpx.Response(503), _ok(_SUMMARY), fallback=enabled)
+    result = await llm.summarise_document("secret")
+    assert "secret" not in str(usage)
+    if enabled:
+        assert result.used_fallback and len(calls) == 2
+        assert calls[1]["url"] == "https://api.openai.com/v1/chat/completions"
+        assert calls[1]["headers"]["Authorization"] == "Bearer fallback-key"
+        body = calls[1]["body"]
+        assert body["model"] == "gpt-5.4-mini"
+        assert (
+            not {"reasoning_effort", "include_reasoning", "reasoning_format", "temperature"}
+            & body.keys()
+        )
+        assert body["response_format"] == calls[0]["body"]["response_format"]
+        assert [row["status"] for row in usage] == ["error", "success"]
+        assert [row["is_fallback"] for row in usage] == [False, True]
+        assert [row["attempt_number"] for row in usage] == [1, 2]
+        assert [row["request_id"] for row in usage] == [admission.request_id] * 2
+        assert [row["user_id"] for row in usage] == [admission.actor_id] * 2
+        assert [row["document_id"] for row in usage] == [admission.document_id] * 2
+        assert admission.accounts == [(1, {}), (2, {"total_tokens": 1234})]
+    else:
+        assert result.code == "unavailable" and len(calls) == 1
 
 
 @pytest.mark.asyncio
-async def test_rate_limit_with_no_fallback_configured_returns_none(monkeypatch):
-    recorder = _install(monkeypatch, httpx.Response(429, json={}))
-
-    assert await llm.summarise_document("Content.") is None
-    assert len(recorder) == 1, "a 429 must not be retried against the same provider"
-
-
-@pytest.mark.asyncio
-async def test_client_error_does_not_burn_the_fallback_quota(monkeypatch):
-    """A 400 is our bug — bad schema, model id, or key — so it fails everywhere."""
-    recorder = _install(
-        monkeypatch,
-        httpx.Response(400, json={"error": {"message": "unknown model"}}),
-        fallback=True,
-    )
-
-    assert await llm.summarise_document("Content.") is None
-    assert len(recorder) == 1
-
-
-@pytest.mark.asyncio
-async def test_401_is_not_retried(monkeypatch):
-    recorder = _install(monkeypatch, httpx.Response(401, json={}), fallback=True)
-
-    assert await llm.summarise_document("Content.") is None
-    assert len(recorder) == 1
-
-
-# --------------------------------------------------------------------------
-# Bad model output
-# --------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_unparseable_output_is_retried_once_then_handed_to_the_fallback(monkeypatch):
-    recorder = _install(
-        monkeypatch,
-        _raw("I'm afraid I can't do that."),
-        _raw("Still not JSON."),
-        _ok(_SUMMARY, model="fallback-model"),
-        fallback=True,
-    )
-
-    result = await llm.summarise_document("Content.")
-
-    assert result is not None
-    assert result.model == "fallback-model"
-    assert len(recorder) == 3, "two attempts on Groq, then one on the fallback"
-
-
-@pytest.mark.asyncio
-async def test_all_providers_returning_junk_yields_none(monkeypatch):
-    recorder = _install(
-        monkeypatch,
-        _raw("junk"),
-        _raw("junk"),
-        _raw("junk"),
-        _raw("junk"),
-        fallback=True,
-    )
-
-    assert await llm.summarise_document("Content.") is None
-    assert len(recorder) == 4
+async def test_ceiling(monkeypatch, usage):
+    calls = _install(monkeypatch, _raw("junk"), _raw("junk"), fallback=True)
+    assert (await llm.summarise_document("Content.")).code == "invalid_output"
+    assert len(calls) == len(usage) == 2
+    assert all(row["total_tokens"] == 10 and row["provider"] == "groq" for row in usage)
 
 
 @pytest.mark.asyncio
@@ -346,7 +312,7 @@ async def test_schema_shaped_but_empty_output_is_rejected(monkeypatch):
     """Valid JSON, right keys, useless values — the Pydantic gate must catch it."""
     recorder = _install(monkeypatch, _ok({"summary": "", "key_points": []}), _raw("x"))
 
-    assert await llm.summarise_document("Content.") is None
+    assert isinstance(await llm.summarise_document("Content."), llm.LLMFailure)
     assert len(recorder) == 2
 
 
@@ -354,7 +320,7 @@ async def test_schema_shaped_but_empty_output_is_rejected(monkeypatch):
 async def test_malformed_envelope_is_rejected(monkeypatch):
     recorder = _install(monkeypatch, httpx.Response(200, json={"choices": []}), _raw("x"))
 
-    assert await llm.summarise_document("Content.") is None
+    assert isinstance(await llm.summarise_document("Content."), llm.LLMFailure)
     assert len(recorder) == 2
 
 
@@ -373,7 +339,7 @@ async def test_out_of_range_correct_index_is_rejected(monkeypatch):
     }
     _install(monkeypatch, _ok(broken), _ok(broken))
 
-    assert await llm.generate_quiz("Content.") is None
+    assert isinstance(await llm.generate_quiz("Content."), llm.LLMFailure)
 
 
 @pytest.mark.asyncio
@@ -437,3 +403,251 @@ def test_strict_schema_keeps_nested_models_reachable():
         "correct_index",
         "explanation",
     }
+
+
+@pytest.mark.asyncio
+async def test_fenced_json_and_override(monkeypatch):
+    fence = "```"
+    calls = _install(monkeypatch, _raw(fence + "json\n" + json.dumps(_SUMMARY) + "\n" + fence))
+    llm.settings.LLM_GROQ_MODEL_FAST = "custom"
+    result = await llm.summarise_document("Content")
+    assert result.data.summary == _SUMMARY["summary"]
+    assert calls[0]["body"]["model"] == llm.status_info()["models"]["fast"] == "custom"
+
+
+@pytest.mark.parametrize(
+    "name,value",
+    [
+        ("BASE_URL", "http://api.openai.com/v1"),
+        ("BASE_URL", "https://api.openai.com.evil.test/v1"),
+        ("API_KEY", ""),
+        ("MODEL", None),
+        ("MODEL", "other"),
+    ],
+)
+def test_fallback_allowlist(monkeypatch, name, value):
+    _install(monkeypatch, fallback=True)
+    monkeypatch.setattr(llm.settings, "LLM_FALLBACK_" + name, value)
+    assert llm.status_info()["providers"] == ["groq"]
+
+
+@pytest.mark.parametrize("setting", ["AI_FALLBACK_MONTHLY_USD", "AI_FALLBACK_MAX_USD_PER_MILLION"])
+def test_fallback_requires_positive_limits(monkeypatch, setting):
+    _install(monkeypatch, fallback=True)
+    monkeypatch.setattr(llm.settings, setting, 0)
+    assert llm.status_info()["providers"] == ["groq"]
+
+
+@pytest.mark.asyncio
+async def test_long_title(monkeypatch):
+    calls = _install(monkeypatch)
+    assert (await llm.generate_quiz("x", title="Z" * 5000)).code == "budget"
+    assert not calls
+
+
+@pytest.mark.asyncio
+async def test_private_tasks_do_not_fall_back(monkeypatch):
+    calls = _install(monkeypatch, httpx.ReadTimeout("timeout"), fallback=True)
+    assert (await llm.grade_short_answer("why", "because", "text")).code == "timeout"
+    assert len(calls) == 1
+    assert calls[0]["body"]["model"] == llm.settings.LLM_GROQ_MODEL_STRONG
+    assert (await llm.summarise_document("text")).retry_after > 0
+
+
+@pytest.mark.asyncio
+async def test_triage(monkeypatch):
+    payload = {
+        "suggested_subject": None,
+        "suggested_module": None,
+        "suggested_category": None,
+        "suggested_tags": [],
+        "ocr_quality_score": 90,
+        "ocr_issues": [],
+        "confidence": 0.5,
+        "reasoning": "ok",
+    }
+    calls = _install(monkeypatch, _ok(payload))
+    result = await llm.triage_document(title="Title", content_text="x", subjects=[])
+    assert result.data.suggested_subject is None
+    schema = calls[0]["body"]["response_format"]["json_schema"]["schema"]
+    assert set(schema["required"]) == payload.keys()
+    for name in ("suggested_subject", "suggested_module", "suggested_category"):
+        assert {"type": "null"} in schema["properties"][name]["anyOf"]
+
+
+_QUESTION = [{"role": "user", "content": "question"}]
+_DELTA = 'data: {"choices":[{"delta":{"content":"hi","reasoning":"private"}}]}\n\n'
+_STOP = 'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"x_groq":{"usage":{"total_tokens":23}}}\n\n'
+
+
+@pytest.mark.asyncio
+async def test_stream(monkeypatch, usage, admission):
+    calls = _install(
+        monkeypatch, httpx.Response(200, text=_DELTA + _DELTA + _STOP + "data: [DONE]\n\n")
+    )
+    messages = [
+        {"role": "system", "content": "rules"},
+        {"role": "user", "content": "old" * 900},
+        {"role": "assistant", "content": "reply"},
+        *_QUESTION,
+    ]
+    events = [
+        e
+        async for e in llm.stream_chat_completion(
+            messages, passages=["best", "next", "weak" * 1000]
+        )
+    ]
+    assert [e.type for e in events] == ["token", "token", "done"]
+    assert events[0].text == "hi" and events[-1].source_count == 2
+    assert events[-1].total_tokens == usage[0]["total_tokens"] == 23
+    body = calls[0]["body"]
+    assert llm.budget.estimate(body) <= 3000
+    assert body["messages"][0]["content"] == "rules" and len(body["messages"]) == 2
+    assert "[1] best\n\n[2] next" in body["messages"][-1]["content"]
+    assert body["model"] == "openai/gpt-oss-20b" and body["stream"]
+    assert body["reasoning_effort"] == "low" and body["include_reasoning"] is False
+    assert body["max_completion_tokens"] == 800
+    assert not {"reasoning_format", "response_format"} & body.keys()
+    assert admission.dispatches == [("groq", body["model"], llm.budget.estimate(body) + 800)]
+    assert admission.accounts == [(1, {"total_tokens": 23})]
+    assert admission.tokens == [True]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("ending", ["", _STOP, "data: [DONE]\n\n"])
+async def test_partial_stream(monkeypatch, ending):
+    calls = _install(monkeypatch, httpx.Response(200, text=_DELTA + ending), fallback=True)
+    events = [e async for e in llm.stream_chat_completion(_QUESTION)]
+    assert [e.type for e in events] == ["token", "error"]
+    assert events[-1].failure.code == "truncated" and len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_cancellation(monkeypatch, usage, admission):
+    calls = _install(monkeypatch, asyncio.CancelledError(), fallback=True)
+    with pytest.raises(asyncio.CancelledError):
+        await llm.summarise_document("x")
+    assert len(calls) == 1 and usage[0]["error_code"] == "cancelled"
+    assert usage[0]["status"] == "cancelled"
+    assert admission.accounts == [(1, {})]
+
+
+@pytest.mark.asyncio
+async def test_close_stream(monkeypatch, usage, admission):
+    _install(monkeypatch, httpx.Response(200, text=_DELTA))
+    stream = llm.stream_chat_completion(_QUESTION)
+    assert (await anext(stream)).text == "hi"
+    await stream.aclose()
+    assert usage[0]["error_code"] == "cancelled"
+    assert admission.accounts == [(1, {})]
+    client = llm._http()
+    await llm.close_client()
+    assert client.is_closed
+
+
+@pytest.mark.asyncio
+async def test_deadline_covers_whole_action(monkeypatch):
+    _install(monkeypatch, fallback=True)
+    monkeypatch.setattr(llm, "_DEADLINE", 0.05)
+    calls = []
+
+    async def stall(request):
+        calls.append(request)
+        await asyncio.sleep(5)
+
+    monkeypatch.setattr(llm, "_client", httpx.AsyncClient(transport=httpx.MockTransport(stall)))
+    assert (await llm.summarise_document("doc")).code == "timeout"
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_repeated_outages_back_off(monkeypatch):
+    calls = _install(monkeypatch, httpx.Response(503), httpx.Response(500))
+    now = [100]
+
+    monkeypatch.setattr(llm, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    for delay in (1, 2):
+        assert (await llm.generate_quiz("doc")).code == "unavailable"
+        assert (await llm.generate_quiz("doc")).retry_after == delay
+        now[0] += delay
+    assert len(calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_local_string_bounds(monkeypatch):
+    invalid = _ok({"summary": "a" * 16385, "key_points": ["ok"]})
+    calls = _install(monkeypatch, invalid, _ok(_SUMMARY))
+    assert (await llm.summarise_document("doc")).data.summary == _SUMMARY["summary"]
+    assert len(calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_fallback_cannot_retry_invalid_data(monkeypatch):
+    calls = _install(monkeypatch, httpx.ConnectError("failed"), _raw("junk"), fallback=True)
+    assert (await llm.generate_quiz("doc")).code == "invalid_output"
+    assert len(calls) == 2
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["summary", "stream", "embeddings"])
+async def test_paid_calls_fail_when_admission_is_missing(monkeypatch, method, usage):
+    calls = _install(monkeypatch)
+    llm.settings.EMBEDDINGS_BASE_URL = "https://embeddings.test"
+    llm.settings.EMBEDDINGS_API_KEY = "key"
+    token = llm.ai_admission.current.set(None)
+    try:
+        with pytest.raises(HTTPException) as exc:
+            if method == "summary":
+                await llm.summarise_document("doc")
+            elif method == "stream":
+                await anext(llm.stream_chat_completion(_QUESTION))
+            else:
+                await llm.embed_texts(["doc"])
+    finally:
+        llm.ai_admission.current.reset(token)
+    assert exc.value.status_code == 503
+    assert calls == usage == []
+
+
+@pytest.mark.asyncio
+async def test_denied_retry_does_not_dispatch_or_log_second_attempt(monkeypatch, admission, usage):
+    calls = _install(monkeypatch, _raw("junk"))
+    dispatch = admission.dispatch
+
+    async def deny_retry(*args):
+        if admission.dispatches:
+            raise HTTPException(status_code=429, detail="AI budget exhausted")
+        return await dispatch(*args)
+
+    admission.dispatch = deny_retry
+    with pytest.raises(HTTPException) as exc:
+        await llm.summarise_document("doc")
+
+    assert exc.value.status_code == 429
+    assert len(calls) == len(usage) == 1
+    assert admission.accounts == [(1, {"total_tokens": 10})]
+
+
+@pytest.mark.asyncio
+async def test_embedding_attempt_uses_provider_usage(monkeypatch, admission, usage):
+    calls = _install(
+        monkeypatch,
+        httpx.Response(
+            200,
+            json={
+                "data": [{"embedding": [0.5], "index": 0}],
+                "usage": {"prompt_tokens": 2, "total_tokens": 2},
+            },
+        ),
+    )
+    llm.settings.EMBEDDINGS_BASE_URL = "https://api.openai.com/v1/"
+    llm.settings.EMBEDDINGS_API_KEY = "key"
+
+    assert await llm.embed_texts(["doc"]) == [[0.5]]
+    assert calls[0]["url"] == "https://api.openai.com/v1/embeddings"
+    provider, model, reserved_tokens = admission.dispatches[0]
+    assert (provider, model) == ("openai", "text-embedding-3-small")
+    assert reserved_tokens >= len(calls[0]["body"]["input"][0].encode())
+    assert admission.accounts == [(1, {"prompt_tokens": 2, "total_tokens": 2})]
+    assert usage[0]["feature"] == "embeddings"
+    assert usage[0]["is_fallback"] is False

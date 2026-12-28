@@ -33,12 +33,18 @@ Do not commit `.env`, `.env.*`, `*.env`, service-role keys, private signing keys
 | `REFRESH_TOKEN_EXPIRE_DAYS` | Optional | Refresh-token setting; defaults to `30` |
 | `CORS_ORIGINS` | Optional | Allowed frontend origins; the checked-in default includes localhost and detected Vercel URLs |
 | `SENTRY_DSN` | Optional | FastAPI Sentry DSN |
-| `GROQ_API_KEY` | Optional | Groq API key for AI document summaries and study sets. With this unset, `app.llm` returns `None` and every AI feature is simply absent — no other code path changes |
-| `LLM_FALLBACK_API_KEY` | Optional | API key for a second, OpenAI-compatible provider, tried only when Groq returns 429 or 5xx. Groq's free tier allows 200K tokens/day for the whole organisation, so exhausting it is routine rather than exceptional |
-| `LLM_FALLBACK_BASE_URL` | Optional | Base URL of the fallback provider's OpenAI-compatible API, e.g. `https://api.cerebras.ai/v1`. Required for the fallback to activate — a key alone is ignored, since only Groq's URL is built in |
-| `LLM_FALLBACK_MODEL` | Optional | Model ID at the fallback provider. Defaults to the same ID requested from Groq, which is usually wrong across providers — set it explicitly |
-| `LLM_MODEL_FAST` | Optional | Model for summaries and key points; defaults to `openai/gpt-oss-20b` |
-| `LLM_MODEL_STRONG` | Optional | Model for flashcards and quizzes; defaults to `openai/gpt-oss-120b`. Both defaults support Groq's strict structured outputs — check that before substituting another model |
+| `GROQ_API_KEY` | Optional | Enables draft generation at `https://api.groq.com/openai/v1`. Without a key, admins can still paste and publish validated JSON. |
+| `LLM_GROQ_MODEL_FAST` | Optional | Defaults to `openai/gpt-oss-20b` for summaries, chat, explanations and triage. |
+| `LLM_GROQ_MODEL_STRONG` | Optional | Defaults to `openai/gpt-oss-120b` for flashcards, quiz, practice and grading. |
+| `LLM_FALLBACK_ENABLED` | Optional | Defaults to false. Enabling authorizes a second processor for curated drafts only. Requires the three provider settings below, both positive fallback limits and a configured Groq key. |
+| `LLM_FALLBACK_API_KEY` | Optional | Separate OpenAI credential. |
+| `LLM_FALLBACK_BASE_URL` | Optional | Only `https://api.openai.com/v1` is accepted. |
+| `LLM_FALLBACK_MODEL` | Optional | Only `gpt-5.4-mini` is accepted. |
+| `AI_DAILY_REQUEST_LIMIT_PER_USER` | Optional | 5 student actions per UTC day. One active action per actor and up to 5 student actions per rolling minute. |
+| `AI_ADMIN_DAILY_LIMIT`, `AI_INDEX_DAILY_LIMIT` | Optional | Separate per-actor UTC daily ceilings, both default to 20. |
+| `AI_MONTHLY_TOKEN_BUDGET` | Optional | 5,000,000 shared tokens per UTC calendar month. Zero stops new reservations. |
+| `AI_GROQ_RPM`, `AI_GROQ_RPD`, `AI_GROQ_TPM`, `AI_GROQ_TPD` | Optional | Shared across models. Pilot defaults 10, 100, 8000, 200000. Reduce for other consumers and verify against the account. |
+| `AI_FALLBACK_MONTHLY_USD`, `AI_FALLBACK_MAX_USD_PER_MILLION` | Optional | Both default to zero, blocking non-Groq dispatches including embeddings. Set a monthly USD cap and a verified upper bound on **either** input or output USD per million tokens for every allowed alternate. |
 | `R2_ACCOUNT_ID` | Upload/delete required | Cloudflare account ID used to construct the R2 S3 endpoint |
 | `R2_ACCESS_KEY_ID` | Upload/delete required | R2 API access key |
 | `R2_SECRET_ACCESS_KEY` | Upload/delete required | R2 API secret |

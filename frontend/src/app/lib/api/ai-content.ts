@@ -29,7 +29,6 @@ export type AiContentMutationResponse = {
 
 function rethrow(error: unknown, fallback: string): never {
     const err = error as { response?: { data?: { detail?: string } } };
-    console.error("FastAPI AI content error:", err.response?.data || error);
     throw new Error(err.response?.data?.detail || fallback);
 }
 
@@ -42,15 +41,28 @@ export const getAiContent = async (documentId: number): Promise<AiContentRespons
     }
 };
 
+// Preserve the idempotency key across lost responses and in-progress replays.
+const pending = new Map<string, string>();
+
 export const generateAiContent = async (
     documentId: number,
     kind: AiContentKind,
 ): Promise<AiContentMutationResponse> => {
+    const key = `${documentId}:${kind}`;
+    const id = pending.get(key) ?? crypto.randomUUID();
+    pending.set(key, id);
     try {
-        const response = await api.post(`/api/v1/documents/${documentId}/ai-content/generate`, { kind });
+        const response = await api.post(`/api/v1/documents/${documentId}/ai-content/generate`, {
+            kind, client_request_id: id,
+        });
+        if (response.status === 202) throw new Error("Generation is still in progress. Try again shortly.");
+        pending.delete(key);
         return response.data;
     } catch (error: unknown) {
-        return rethrow(error, "Failed to generate AI content.");
+        const status = (error as { response?: { status?: number } }).response?.status;
+        if (status && (status < 500 || status === 502)) pending.delete(key);
+        if (error instanceof Error && !("isAxiosError" in error)) throw error;
+        return rethrow(error, "Failed to generate AI content. Retry to check this request.");
     }
 };
 

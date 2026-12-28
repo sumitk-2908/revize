@@ -64,8 +64,8 @@ def assert_aal2(user: dict) -> None:
             )
     except HTTPException:
         raise
-    except Exception as e:
-        print(f"Token validation failed: {e}")
+    except Exception:
+        # Token parser messages may include credentials.
         raise HTTPException(status_code=401, detail="Invalid or tampered token")
 
 
@@ -82,9 +82,8 @@ async def verify_admin(user: dict = Depends(verify_token)):
             raise HTTPException(status_code=403, detail="Access Denied: Not authorized as an administrator.")
     except HTTPException:
         raise
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
+    except Exception:
+        # Avoid recording database exceptions with user identifiers.
         raise HTTPException(status_code=500, detail="Authorization check failed due to an internal error.")
 
     # 2. STRICT AAL2 (MFA) VERIFICATION

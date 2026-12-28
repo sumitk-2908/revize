@@ -51,3 +51,13 @@ No project-level Docker or Compose configuration was detected. Docker is still r
 - [Local development](LOCAL_DEV.md)
 - [Environment variables](ENV_VARS.md)
 - [Testing](TESTING.md)
+
+## Admin draft generation
+
+A 503 indicates missing provider configuration. A 422 can indicate missing document text. For a 502, inspect the provider, status and error code in `ai_usage_logs` if available. Check model access, credentials and schema compatibility for rejected requests. Each worker respects Retry-After for throttling and backs off on outages. One action can make at most two generation calls. Usage rows describe individual attempts, so successful generation alone does not confirm a draft was saved. Use manual JSON during outages and review sampled drafts against the complete document.
+
+## AI admission and reporting
+
+A 503 before dispatch means paid work is unavailable. Verify migrations, effective server role and provider settings. Manual draft creation and published reads remain available. A 429 includes a UTC reset and Retry-After. Check per-actor, provider and shared capacity before increasing limits. Retry ambiguous responses with the same client_request_id. A 202 indicates an active action. A 409 may indicate a changed source, a different payload or an already closed action. Review the saved state before starting another.
+
+Unknown billing retains the maximum estimate even after the three-minute lease expires. A missing price or usage record reduces cost coverage. The admin report shows list-price estimates, not invoices. Treat unavailable analytics as an outage. Investigate by request UUID and allowlisted error code only. Keep HTTP bodies, credentials, study material and provider output out of diagnostic logs.

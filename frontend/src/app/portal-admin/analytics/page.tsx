@@ -4,46 +4,40 @@ import { useEffect, useState } from "react";
 import { supabase } from "@/app/lib/api/core";
 import { BarChart2, FileText, Download, ShieldAlert, CheckCircle, ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import { z } from "zod";
 import { InlineSpinner } from "@/components/layout/SharedLayouts";
 import ErrorBoundary from "@/components/ui/ErrorBoundary";
+import AiUsagePanel from "./AiUsagePanel";
+
+const analyticsStats = z.object({
+  totalDocs: z.number(),
+  approvedDocs: z.number(),
+  pendingDocs: z.number(),
+  rejectedDocs: z.number(),
+  totalDownloads: z.number(),
+  totalViews: z.number(),
+  totalFlags: z.number(),
+});
 
 function AdminAnalyticsContent() {
-  const [loading, setLoading] = useState(true);
-  const [stats, setStats] = useState({
-    totalDocs: 0,
-    approvedDocs: 0,
-    pendingDocs: 0,
-    rejectedDocs: 0,
-    totalDownloads: 0,
-    totalViews: 0,
-    totalFlags: 0,
-  });
+  const [stats, setStats] = useState<z.infer<typeof analyticsStats> | null>();
 
   useEffect(() => {
-    const fetchAnalytics = async () => {
-      setLoading(true);
-
-      const { data, error } = await supabase.rpc("get_admin_analytics_stats");
-
-      if (!error && data) {
-        setStats(data as any);
-      } else {
-        console.error("Error fetching analytics stats:", error);
+    const controller = new AbortController();
+    async function fetchAnalytics() {
+      try {
+        const { data, error } = await supabase.rpc("get_admin_analytics_stats").abortSignal(controller.signal);
+        const parsed = analyticsStats.safeParse(data);
+        if (!controller.signal.aborted) {
+          setStats(!error && parsed.success ? parsed.data : null);
+        }
+      } catch {
+        if (!controller.signal.aborted) setStats(null);
       }
-
-      setLoading(false);
-    };
-
-    fetchAnalytics();
+    }
+    void fetchAnalytics();
+    return () => controller.abort();
   }, []);
-
-  if (loading) {
-    return (
-      <div className="flex min-h-[50vh] items-center justify-center">
-        <InlineSpinner label="Loading analytics..." size={24} />
-      </div>
-    );
-  }
 
   return (
     <main className="animate-fade-up mx-auto w-full max-w-6xl space-y-6 pb-12">
@@ -68,6 +62,21 @@ function AdminAnalyticsContent() {
         </div>
       </section>
 
+      {stats ? <ContentMetrics stats={stats} /> : (
+        <div className="rounded-2xl border border-border bg-surface p-6">
+          {stats === undefined
+            ? <InlineSpinner label="Loading content analytics..." size={24} />
+            : <p role="status" className="font-semibold">Content analytics are unavailable.</p>}
+        </div>
+      )}
+      <AiUsagePanel />
+    </main>
+  );
+}
+
+function ContentMetrics({ stats }: { stats: z.infer<typeof analyticsStats> }) {
+  return (
+    <>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
           <div className="flex items-center gap-3 text-muted">
@@ -131,7 +140,7 @@ function AdminAnalyticsContent() {
            </div>
          </div>
       </div>
-    </main>
+    </>
   );
 }
 

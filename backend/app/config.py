@@ -2,7 +2,7 @@ import json
 from functools import lru_cache
 from typing import Annotated, Any
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 class Settings(BaseSettings):
@@ -21,23 +21,13 @@ class Settings(BaseSettings):
     ]
     SENTRY_DSN: str | None = None
 
-    # Primary OpenAI-compatible LLM provider (default: AgentRouter + DeepSeek V4.1 Flash).
-    # Optional: with no LLM keys set, app.llm returns None and AI features ship dark.
-    LLM_API_KEY: str | None = None
-    LLM_BASE_URL: str = "https://agentrouter.com/v1"
-    LLM_MODEL_FAST: str = "deepseek-v4.1-flash"
-    LLM_MODEL_STRONG: str = "deepseek-v4.1-flash"
-    # Higher input budget for long-context models (e.g. DeepSeek V4.1 Flash 1M ctx).
-    # Groq requests are automatically clamped to 20,000 chars in app.llm for its 8K TPM tier.
-    LLM_MAX_INPUT_CHARS: int = 80_000
-
-    # Groq provider (kept fully supported as secondary or standalone provider).
     # Both defaults support Groq's strict structured outputs (constrained decoding).
     GROQ_API_KEY: str | None = None
     LLM_GROQ_MODEL_FAST: str = "openai/gpt-oss-20b"
     LLM_GROQ_MODEL_STRONG: str = "openai/gpt-oss-120b"
 
-    # Optional third OpenAI-compatible fallback (Gemini, Cerebras, Mistral, OpenRouter).
+    # Explicit consent for sending generation inputs to OpenAI during outages.
+    LLM_FALLBACK_ENABLED: bool = False
     LLM_FALLBACK_API_KEY: str | None = None
     LLM_FALLBACK_BASE_URL: str | None = None
     LLM_FALLBACK_MODEL: str | None = None
@@ -50,7 +40,15 @@ class Settings(BaseSettings):
     EMBEDDINGS_DIMENSIONS: int = 1536
 
     # Server-side daily request quota per signed-in user for live student AI calls.
-    AI_DAILY_REQUEST_LIMIT_PER_USER: int = 40
+    AI_DAILY_REQUEST_LIMIT_PER_USER: int = 5
+    AI_ADMIN_DAILY_LIMIT: int = 20
+    AI_INDEX_DAILY_LIMIT: int = 20
+    AI_GROQ_RPM: int = 10
+    AI_GROQ_RPD: int = 100
+    AI_GROQ_TPM: int = 8_000
+    AI_GROQ_TPD: int = 200_000
+    AI_FALLBACK_MONTHLY_USD: float = Field(0, ge=0, allow_inf_nan=False)
+    AI_FALLBACK_MAX_USD_PER_MILLION: float = Field(0, ge=0, allow_inf_nan=False)
     AI_MONTHLY_TOKEN_BUDGET: int = 5_000_000
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")

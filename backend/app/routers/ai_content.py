@@ -20,24 +20,24 @@ authorization boundary. There is no defence in depth from Postgres on this path.
 import json
 from enum import Enum
 from typing import Any, Optional
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field, ValidationError
 from slowapi import Limiter
 
-from app import llm
+from app import ai_admission, llm
 from app.auth import verify_admin
-from app.config import settings
+from app.llm_budget import STRUCTURED_INPUT, STRUCTURED_OUTPUT
 from app.db import supabase
 
 router = APIRouter()
 
 
 def get_real_ip(request: Request) -> str:
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host or "unknown"
+    # Only the ASGI server may resolve headers from trusted proxy peers.
+    return request.client.host if request.client else "unknown"
 
 
 limiter = Limiter(key_func=get_real_ip)
@@ -46,7 +46,7 @@ limiter = Limiter(key_func=get_real_ip)
 # ---------------------------------------------------------------------------
 # Caps
 # ---------------------------------------------------------------------------
-# A generated payload is bounded by max_completion_tokens (~6,200 tokens across
+# A generated payload is bounded by max_completion_tokens (6,000 tokens across
 # the three kinds, so 20-25 KB of JSON). A *pasted* one is bounded by nothing at
 # all, and a published summary lands in the SSR'd HTML of the document page — so
 # these caps are page weight as much as storage.
@@ -76,6 +76,7 @@ class AiKind(str, Enum):
 
 class GenerateAiContentPayload(BaseModel):
     kind: AiKind
+    client_request_id: UUID = Field(default_factory=uuid4)
 
 
 class DraftAiContentPayload(BaseModel):
@@ -235,11 +236,7 @@ def _insert_draft(
 
 
 def _internal_error(action: str, error: Exception) -> HTTPException:
-    import traceback
-
-    traceback.print_exc()
-    detail = f"Failed to {action}: {error}" if settings.DEBUG else "An internal error occurred."
-    return HTTPException(status_code=500, detail=detail)
+    return HTTPException(status_code=500, detail=f"Failed to {action}.")
 
 
 # ---------------------------------------------------------------------------
@@ -307,13 +304,18 @@ async def list_ai_content(
 # ---------------------------------------------------------------------------
 
 
+async def _paid_admin(request: Request, admin: dict = Depends(verify_admin)):
+    request.state.ai_actor = admin["id"]
+    return admin
+
+
 @router.post("/{document_id}/ai-content/generate")
-@limiter.limit("10/minute")
+@ai_admission.limiter.limit("10/minute")
 async def generate_ai_content(
     request: Request,
     document_id: int,
     payload: GenerateAiContentPayload,
-    admin_user: dict = Depends(verify_admin),
+    admin_user: dict = Depends(_paid_admin),
 ):
     """Draft one artifact with Groq. Lands as `status='draft'`, never published."""
     try:
@@ -323,7 +325,12 @@ async def generate_ai_content(
                 detail="No LLM provider is configured. Paste content generated elsewhere instead.",
             )
 
-        document = _document_or_404(document_id, "id, title, content_text")
+        try:
+            document = _document_or_404(document_id, "id, title, content_text, ai_revision")
+        except HTTPException:
+            raise
+        except Exception:
+            raise HTTPException(503, "AI source revision unavailable.") from None
         content_text = document.get("content_text") or ""
         if not content_text.strip():
             raise HTTPException(
@@ -335,28 +342,41 @@ async def generate_ai_content(
             )
 
         kind = payload.kind.value
-        result = await llm.generate(kind, content_text, title=document.get("title"))
-        if result is None:
-            # Daily quota gone, provider trouble, or output that failed the same
-            # validator a paste has to pass. All three are the manual path's cue,
-            # which is why this is a plain failure and not a retry loop.
-            raise HTTPException(
-                status_code=502,
-                detail=(
-                    "The model returned no usable output — it may be out of quota for "
-                    "today. Try again later, or paste content generated elsewhere."
-                ),
-            )
-
-        row = _insert_draft(
-            document_id,
-            kind,
-            result.data.model_dump(),
-            source="generated",
-            model=result.model,
-            admin_id=admin_user.get("id"),
+        action = await ai_admission.reserve(
+            actor_id=admin_user["id"], client_request_id=payload.client_request_id,
+            feature=kind, document_id=document_id, source_revision=document.get("ai_revision"),
+            tokens=STRUCTURED_INPUT + STRUCTURED_OUTPUT, payload={"title": document.get("title")},
         )
-        return {"message": f"Generated {kind} draft v{row['version']}.", "version": row}
+        if isinstance(action, dict):
+            if action.get("draft_id"):
+                saved = (supabase.table("document_ai_content").select("*")
+                         .eq("document_id", document_id).eq("id", action["draft_id"])
+                         .limit(1).execute().data)
+                if saved:
+                    return {"message": "Previously generated draft.", "version": saved[0]}
+            return JSONResponse(action, status_code=202 if action["state"] in ("reserved", "dispatched") else 409)
+
+        async with action.active():
+            result = await llm.generate(kind, content_text, title=document.get("title"))
+            if isinstance(result, llm.LLMFailure):
+                if result.code == "rate_limited":
+                    raise ai_admission.throttled(delay=result.retry_after or 60)
+                raise HTTPException(
+                    status_code=502,
+                    detail=(
+                        "The model returned no usable output — it may be out of quota for "
+                        "today. Try again later, or paste content generated elsewhere."
+                    ),
+                )
+
+            try:
+                draft = _validated_payload(kind, result.data.model_dump())
+            except HTTPException as exc:
+                raise HTTPException(status_code=502, detail="The generated draft failed validation.") from exc
+            if result.sampled:
+                draft["coverage_warning"] = "Generated from selected excerpts. Review against the full document."
+            row = await action.save(draft, result.model)
+            return {"message": f"Generated {kind} draft v{row['version']}.", "version": row}
     except HTTPException:
         raise
     except Exception as error:

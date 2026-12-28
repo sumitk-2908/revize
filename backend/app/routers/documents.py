@@ -32,10 +32,8 @@ router = APIRouter()
 CONTENT_SEARCH_FALLBACK_CHARS = 200_000
 
 def get_real_ip(request: Request) -> str:
-    forwarded = request.headers.get("X-Forwarded-For")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
-    return request.client.host or "unknown"
+    # Only the ASGI server may resolve headers from trusted proxy peers.
+    return request.client.host if request.client else "unknown"
 
 limiter = Limiter(key_func=get_real_ip)
 

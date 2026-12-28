@@ -1,53 +1,24 @@
-"""OpenAI-compatible LLM client with AgentRouter primary, Groq, and fallback chain.
+"""Groq generation with strict task contracts and optional curated OpenAI failover."""
 
-One module owns external LLM calls, mirroring `app.storage` for R2. Nothing here
-raises into a request: structured entry points return ``None`` when unconfigured
-or when every provider fails, so AI features degrade gracefully when keys are
-absent or exhausted.
-
-Provider precedence:
-  1. ``primary``  — AgentRouter / any OpenAI-compatible ``/chat/completions``
-                    endpoint configured via ``LLM_API_KEY`` + ``LLM_BASE_URL``
-                    (defaults to ``https://agentrouter.com/v1`` and
-                    ``deepseek-v4.1-flash``).
-  2. ``groq``     — Groq free/paid tier via ``GROQ_API_KEY``, kept fully
-                    supported with Groq-specific reasoning knobs and a 20,000-
-                    character input cap tailored to Groq's 8K TPM window.
-  3. ``fallback`` — Optional tertiary OpenAI-compatible endpoint via
-                    ``LLM_FALLBACK_API_KEY`` + ``LLM_FALLBACK_BASE_URL``.
-
-Structured-output resilience:
-  - Attempts strict ``json_schema`` first.
-  - If a provider returns HTTP 400 rejecting ``json_schema`` / ``strict``, it
-    automatically downgrades to ``json_object`` with the schema embedded in the
-    system prompt, and strips markdown code fences before Pydantic validation.
-"""
-
+import asyncio
 import json
+import math
 import re
 import time
 from collections.abc import AsyncIterator, Callable
-from dataclasses import dataclass
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from email.utils import parsedate_to_datetime
 from typing import Any, Generic, Literal, TypeVar
 
 import httpx
-from pydantic import BaseModel, Field, ValidationError, model_validator
-
+from app import ai_admission, ai_telemetry
+from app import llm_budget as budget
 from app.config import settings
+from fastapi import HTTPException
+from pydantic import BaseModel, Field, model_validator
 
 _GROQ_BASE_URL = "https://api.groq.com/openai/v1"
-
-# Groq's free tier allows only 8K tokens/min (~5K input + completion), so Groq
-# requests are always clamped here regardless of the global LLM_MAX_INPUT_CHARS.
-MAX_LLM_INPUT_CHARS = 20_000
-
-_REASONING_EFFORT = "low"
-_REASONING_FORMAT = "hidden"
-
-_TEMPERATURE = 0.2
-_REQUEST_TIMEOUT = httpx.Timeout(90.0, connect=10.0)
-_STREAM_TIMEOUT = httpx.Timeout(120.0, connect=10.0, read=60.0)
-_MAX_ATTEMPTS = 2
 
 _SUPPORTED_SCHEMA_KEYS = frozenset(
     {
@@ -75,7 +46,7 @@ _JSON_FENCE_RE = re.compile(r"```(?:json)?\s*([\s\S]*?)\s*```", re.IGNORECASE)
 
 class DocumentSummary(BaseModel):
     summary: str = Field(min_length=1)
-    key_points: list[str] = Field(min_length=1)
+    key_points: list[str] = Field(min_length=1, max_length=25)
 
 
 class Flashcard(BaseModel):
@@ -84,7 +55,7 @@ class Flashcard(BaseModel):
 
 
 class FlashcardSet(BaseModel):
-    cards: list[Flashcard] = Field(min_length=1)
+    cards: list[Flashcard] = Field(min_length=1, max_length=50)
 
 
 class QuizQuestion(BaseModel):
@@ -104,7 +75,7 @@ class QuizQuestion(BaseModel):
 
 
 class QuizSet(BaseModel):
-    questions: list[QuizQuestion] = Field(min_length=1)
+    questions: list[QuizQuestion] = Field(min_length=1, max_length=30)
 
 
 class TutorExplanation(BaseModel):
@@ -162,98 +133,341 @@ class LLMResult(Generic[T]):
     completion_tokens: int | None = None
     latency_ms: int = 0
     used_fallback: bool = False
+    sampled: bool = False
+
+
+FailureCode = Literal[
+    "unconfigured",
+    "invalid_input",
+    "budget",
+    "invalid_output",
+    "rejected",
+    "rate_limited",
+    "unavailable",
+    "timeout",
+    "truncated",
+    "cancelled",
+]
 
 
 @dataclass(frozen=True)
-class _Provider:
+class LLMFailure:
+    code: FailureCode
+    status: int | None = None
+    retry_after: float | None = None
+
+
+@dataclass(frozen=True)
+class _Target:
     label: str
     base_url: str
-    api_key: str
+    api_key: str = field(repr=False)
     model: str
-    max_input_chars: int
+
+    def body(self, messages: list[dict[str, str]], limit: int) -> dict[str, Any]:
+        # OpenAI Chat Completions accepts only the shared parameters here.
+        return {"model": self.model, "messages": messages, "max_completion_tokens": limit}
+
+    @property
+    def headers(self) -> dict[str, str]:
+        return {"Authorization": f"Bearer {self.api_key}"}
 
 
-def _providers(model: str, *, tier: Literal["fast", "strong"] = "fast") -> list[_Provider]:
-    """Build ordered provider chain: primary (AgentRouter) -> groq -> fallback."""
-    chain: list[_Provider] = []
-    primary_chars = max(4_000, int(settings.LLM_MAX_INPUT_CHARS))
+class _GroqTarget(_Target):
+    def body(self, messages: list[dict[str, str]], limit: int) -> dict[str, Any]:
+        return super().body(messages, limit) | {
+            "reasoning_effort": "low",
+            "include_reasoning": False,
+        }
 
-    if settings.LLM_API_KEY and settings.LLM_BASE_URL:
-        chain.append(
-            _Provider(
-                "primary",
-                settings.LLM_BASE_URL.rstrip("/"),
-                settings.LLM_API_KEY,
-                model,
-                primary_chars,
-            )
-        )
 
-    if settings.GROQ_API_KEY:
-        # If the caller passed a non-Groq model id (e.g. deepseek-v4.1-flash),
-        # map Groq to its own configured model so fallback never 400s on model name.
-        groq_model = (
-            model
-            if "/" in model or model.startswith(("llama", "mixtral", "gemma"))
-            else (
-                settings.LLM_GROQ_MODEL_STRONG
-                if tier == "strong"
-                else settings.LLM_GROQ_MODEL_FAST
-            )
-        )
-        chain.append(
-            _Provider(
-                "groq",
-                _GROQ_BASE_URL,
-                settings.GROQ_API_KEY,
-                groq_model,
-                MAX_LLM_INPUT_CHARS,
-            )
-        )
+_TIERS = {
+    "summary": "fast",
+    "triage": "fast",
+    "tutor_explain": "fast",
+    "rag_chat": "fast",
+    "quiz": "strong",
+    "flashcards": "strong",
+    "tutor_practice": "strong",
+    "tutor_grade": "strong",
+}
+_OPENAI_URL = "https://api.openai.com/v1"
 
-    if settings.LLM_FALLBACK_API_KEY and settings.LLM_FALLBACK_BASE_URL:
-        chain.append(
-            _Provider(
-                "fallback",
-                settings.LLM_FALLBACK_BASE_URL.rstrip("/"),
-                settings.LLM_FALLBACK_API_KEY,
-                settings.LLM_FALLBACK_MODEL or model,
-                primary_chars,
-            )
-        )
 
-    return chain
+def _targets(task: str) -> list[_Target]:
+    model = (
+        settings.LLM_GROQ_MODEL_FAST if _TIERS[task] == "fast" else settings.LLM_GROQ_MODEL_STRONG
+    )
+    key = (settings.GROQ_API_KEY or "").strip()
+    if not key or not model.strip():
+        return []
+    targets: list[_Target] = [_GroqTarget("groq", _GROQ_BASE_URL, key, model.strip())]
+    fallback_key = (settings.LLM_FALLBACK_API_KEY or "").strip()
+    if (
+        settings.LLM_FALLBACK_ENABLED
+        and settings.AI_FALLBACK_MONTHLY_USD > 0
+        and settings.AI_FALLBACK_MAX_USD_PER_MILLION > 0
+        and fallback_key
+        and fallback_key != key
+        and (settings.LLM_FALLBACK_BASE_URL or "").rstrip("/") == _OPENAI_URL
+        and settings.LLM_FALLBACK_MODEL == "gpt-5.4-mini"
+        and task in KINDS
+    ):
+        targets.append(_Target("openai", _OPENAI_URL, fallback_key, settings.LLM_FALLBACK_MODEL))
+    return targets
 
 
 def is_configured() -> bool:
-    """True when at least one chat/completion provider has a key."""
-    return bool(_providers(settings.LLM_MODEL_FAST, tier="fast"))
+    return all(_targets(kind) for kind in KINDS)
+
+
+def status_info() -> dict[str, Any]:
+    targets = _targets("summary")
+    return {
+        "configured": is_configured(),
+        "primary_provider": targets[0].label if targets else None,
+        "providers": [t.label for t in targets],
+        "models": {"fast": settings.LLM_GROQ_MODEL_FAST, "strong": settings.LLM_GROQ_MODEL_STRONG},
+        "embeddings_configured": embeddings_configured(),
+        "embeddings_model": settings.EMBEDDINGS_MODEL if embeddings_configured() else None,
+    }
+
+
+_client: httpx.AsyncClient | None = None
+_DEADLINE = 90.0
+_STREAM_TIMEOUT = httpx.Timeout(30, connect=10)
+# Per-process cooldowns apply across actions, including concurrent task types.
+_cooldowns: dict[str, tuple[float, int]] = {}
+
+
+def _http() -> httpx.AsyncClient:
+    global _client
+    if _client is None:
+        _client = httpx.AsyncClient(timeout=httpx.Timeout(_DEADLINE, connect=10))
+    return _client
+
+
+async def close_client() -> None:
+    global _client
+    if _client is not None:
+        await _client.aclose()
+        _client = None
+
+
+def _retry_delay(value: str) -> float:
+    try:
+        delay = float(value)
+        if math.isfinite(delay) and delay >= 0:
+            return delay
+    except ValueError:
+        try:
+            return max(0, parsedate_to_datetime(value).timestamp() - time.time())
+        except (ValueError, TypeError, OverflowError):
+            pass
+    return 60.0
+
+
+def _http_failure(response: httpx.Response) -> LLMFailure | None:
+    if response.is_success:
+        return None
+    status = response.status_code
+    if status == 429:
+        return LLMFailure(
+            "rate_limited", status, _retry_delay(response.headers.get("retry-after", ""))
+        )
+    if status >= 500 or status == 408:
+        return LLMFailure("unavailable", status)
+    return LLMFailure("rejected", status)
+
+
+def _cooling(target: _Target) -> LLMFailure | None:
+    until, _ = _cooldowns.get(target.label, (0, 0))
+    remaining = until - time.monotonic()
+    if remaining > 0:
+        return LLMFailure("rate_limited", retry_after=remaining)
+    return None
+
+
+def _usage(chunk: dict) -> dict:
+    raw = chunk.get("usage")
+    groq = chunk.get("x_groq")
+    if not raw and isinstance(groq, dict):
+        raw = groq.get("usage")
+    if not isinstance(raw, dict):
+        return {}
+    usage = {
+        key: raw[key]
+        for key in ("prompt_tokens", "completion_tokens", "total_tokens")
+        if type(raw.get(key)) is int and 0 <= raw[key] <= 2_147_483_647
+    }
+    if "prompt_tokens" in usage and "completion_tokens" in usage:
+        combined = usage["prompt_tokens"] + usage["completion_tokens"]
+        if combined > 2_147_483_647:
+            return {}
+        usage["total_tokens"] = max(combined, usage.get("total_tokens", 0))
+    return usage
+
+
+@dataclass
+class _Attempt:
+    target: _Target
+    is_fallback: bool = False
+    failure: LLMFailure | None = None
+    usage: dict = field(default_factory=dict)
+    latency_ms: int = 0
+
+    @asynccontextmanager
+    async def record(self, task: str, reserved_tokens: int):
+        action = ai_admission.current.get()
+        if action is None:
+            raise HTTPException(status_code=503, detail="AI admission unavailable")
+        attempt_number = await action.dispatch(self.target.label, self.target.model, reserved_tokens)
+        start = time.monotonic()
+        try:
+            yield action
+        except (asyncio.CancelledError, GeneratorExit):
+            self.failure = LLMFailure("cancelled")
+            raise
+        except (httpx.TimeoutException, TimeoutError):
+            self.failure = LLMFailure("timeout")
+        except httpx.RequestError:
+            self.failure = LLMFailure("unavailable")
+        except (ValueError, TypeError, KeyError, AttributeError, IndexError):
+            self.failure = LLMFailure("invalid_output")
+        except Exception:
+            self.failure = LLMFailure("unavailable")
+            raise
+        finally:
+            now = time.monotonic()
+            self.latency_ms = int((now - start) * 1000)
+            provider = self.target.label
+            until, count = _cooldowns.get(provider, (0, 0))
+            code = self.failure.code if self.failure else None
+            status = "error" if code else "success"
+            if code in ("rate_limited", "cancelled"):
+                status = code
+            if code in ("timeout", "unavailable", "rate_limited"):
+                delay = self.failure.retry_after if self.failure else None
+                if delay is None:
+                    delay = min(60, 2 ** min(count, 6))
+                _cooldowns[provider] = (max(until, now + delay), count + 1)
+            elif until <= now and not code:
+                _cooldowns.pop(provider, None)
+            await action.account(attempt_number, self.usage)
+            # A slow analytics store must not hold up a usable answer.
+            try:
+                async with asyncio.timeout(1):
+                    await asyncio.to_thread(
+                        ai_telemetry.log_ai_usage,
+                        feature=task,
+                        provider=provider,
+                        model=self.target.model,
+                        request_id=str(action.request_id),
+                        user_id=action.actor_id,
+                        document_id=action.document_id,
+                        attempt_number=attempt_number,
+                        is_fallback=self.is_fallback,
+                        status=status,
+                        error_code=code,
+                        latency_ms=self.latency_ms,
+                        **self.usage,
+                    )
+            except TimeoutError:
+                pass
+
+
+def _validate_generated(value: Any) -> None:
+    """Enforce generated-only limits without changing the manual paste contract."""
+    if isinstance(value, BaseModel):
+        if value.model_fields_set != set(type(value).model_fields):
+            raise ValueError("Missing required response fields")
+        for _, item in value:
+            _validate_generated(item)
+    elif isinstance(value, list):
+        for item in value:
+            _validate_generated(item)
+    elif isinstance(value, str) and (not value.strip() or len(value) > 16_384):
+        raise ValueError("Empty or oversized generated field")
+
+
+async def _complete(
+    *,
+    task: str,
+    model_cls: type[T],
+    schema_name: str,
+    system: str,
+    user: str,
+    source: str,
+) -> LLMResult[T] | LLMFailure:
+    targets = _targets(task)
+    if not targets:
+        return LLMFailure("unconfigured")
+    target = targets[0]
+    deadline = asyncio.get_running_loop().time() + _DEADLINE
+    schema = _strict_schema(model_cls)
+    for number in range(2):
+        if failure := _cooling(target):
+            return failure
+        body = target.body(
+            [{"role": "system", "content": system}, {"role": "user", "content": user}],
+            budget.STRUCTURED_OUTPUT,
+        )
+        body["response_format"] = {
+            "type": "json_schema",
+            "json_schema": {"name": schema_name, "strict": True, "schema": schema},
+        }
+        try:
+            sampled = budget.fit_document(body, source)
+        except ValueError:
+            return LLMFailure("budget")
+        attempt = _Attempt(target, is_fallback=target != targets[0])
+        if asyncio.get_running_loop().time() >= deadline:
+            return LLMFailure("timeout")
+        async with attempt.record(task, budget.estimate(body) + body["max_completion_tokens"]):
+            async with asyncio.timeout_at(deadline) as timer:
+                response = await _http().post(
+                    f"{target.base_url}/chat/completions",
+                    headers=target.headers,
+                    json=body,
+                )
+            attempt.failure = _http_failure(response)
+            if not attempt.failure:
+                envelope = response.json()
+                attempt.usage = _usage(envelope)
+                choice = envelope["choices"][0]
+                if choice.get("finish_reason", "stop") != "stop":
+                    raise ValueError("Incomplete answer")
+                content = choice["message"]["content"].strip()
+                fence = _JSON_FENCE_RE.fullmatch(content)
+                data = model_cls.model_validate_json(fence[1] if fence else content, strict=True)
+                _validate_generated(data)
+        failure = attempt.failure
+        if not failure:
+            return LLMResult(
+                data=data,
+                model=target.model,
+                provider=target.label,
+                sampled=sampled,
+                used_fallback=target != targets[0],
+                latency_ms=attempt.latency_ms,
+                total_tokens=attempt.usage.get("total_tokens"),
+                prompt_tokens=attempt.usage.get("prompt_tokens"),
+                completion_tokens=attempt.usage.get("completion_tokens"),
+            )
+        if number or timer.expired() or asyncio.get_running_loop().time() >= deadline:
+            return failure
+        if failure.code == "invalid_output":
+            continue
+        if failure.code in ("timeout", "unavailable") and len(targets) > 1:
+            target = targets[1]
+            continue
+        return failure
+    raise AssertionError("Attempt limit exceeded")
 
 
 def embeddings_configured() -> bool:
     """True when an embeddings endpoint + key are explicitly configured."""
     return bool(settings.EMBEDDINGS_API_KEY and settings.EMBEDDINGS_BASE_URL)
-
-
-def status_info() -> dict[str, Any]:
-    """Safe, secret-free summary of active LLM providers for status endpoints."""
-    chain = _providers(settings.LLM_MODEL_FAST, tier="fast")
-    return {
-        "configured": bool(chain),
-        "primary_provider": chain[0].label if chain else None,
-        "providers": [p.label for p in chain],
-        "models": {
-            "fast": chain[0].model if chain else settings.LLM_MODEL_FAST,
-            "strong": (
-                _providers(settings.LLM_MODEL_STRONG, tier="strong")[0].model
-                if chain
-                else settings.LLM_MODEL_STRONG
-            ),
-        },
-        "max_input_chars": chain[0].max_input_chars if chain else MAX_LLM_INPUT_CHARS,
-        "embeddings_configured": embeddings_configured(),
-        "embeddings_model": settings.EMBEDDINGS_MODEL if embeddings_configured() else None,
-    }
 
 
 def _strict_schema(model_cls: type[BaseModel]) -> dict[str, Any]:
@@ -282,223 +496,6 @@ def _strict_schema(model_cls: type[BaseModel]) -> dict[str, Any]:
     return clean(model_cls.model_json_schema())
 
 
-def _clip(text: str, max_chars: int = MAX_LLM_INPUT_CHARS) -> str:
-    stripped = text.strip()
-    if len(stripped) <= max_chars:
-        return stripped
-    print(
-        f"Warning: document text truncated from {len(stripped)} to "
-        f"{max_chars} chars for the LLM — the result describes only "
-        "the start of this document."
-    )
-    return stripped[:max_chars]
-
-
-def _extract_json(content: str) -> str:
-    """Unwrap JSON when a model adds markdown code fences or leading prose."""
-    text = (content or "").strip()
-    fence_match = _JSON_FENCE_RE.search(text)
-    if fence_match:
-        return fence_match.group(1).strip()
-    if text.startswith("{") or text.startswith("["):
-        return text
-    start = text.find("{")
-    end = text.rfind("}")
-    if start != -1 and end > start:
-        return text[start : end + 1]
-    return text
-
-
-def _build_body(
-    provider: _Provider,
-    *,
-    system: str,
-    user: str,
-    schema_name: str,
-    schema: dict[str, Any],
-    max_completion_tokens: int,
-    response_mode: Literal["json_schema", "json_object"] = "json_schema",
-    temperature: float = _TEMPERATURE,
-) -> dict[str, Any]:
-    effective_system = system
-    if response_mode == "json_object":
-        effective_system = (
-            f"{system}\n\nRespond with a single valid JSON object matching this schema "
-            f"(no markdown fences, no commentary):\n{json.dumps(schema)}"
-        )
-
-    body: dict[str, Any] = {
-        "model": provider.model,
-        "messages": [
-            {"role": "system", "content": effective_system},
-            {"role": "user", "content": user},
-        ],
-        "temperature": temperature,
-    }
-
-    if provider.label == "groq":
-        # Groq prefers max_completion_tokens and supports reasoning knobs.
-        body["max_completion_tokens"] = max_completion_tokens
-        body["reasoning_effort"] = _REASONING_EFFORT
-        body["reasoning_format"] = _REASONING_FORMAT
-    else:
-        # Standard OpenAI-compatible field supported by DeepSeek / AgentRouter.
-        body["max_tokens"] = max_completion_tokens
-
-    if response_mode == "json_schema":
-        body["response_format"] = {
-            "type": "json_schema",
-            "json_schema": {
-                "name": schema_name,
-                "strict": True,
-                "schema": schema,
-            },
-        }
-    else:
-        body["response_format"] = {"type": "json_object"}
-
-    return body
-
-
-def _should_downgrade_schema(status: int, response_text: str) -> bool:
-    if status != 400:
-        return False
-    lowered = response_text.lower()
-    return any(
-        token in lowered
-        for token in ("json_schema", "response_format", "strict", "schema")
-    )
-
-
-def _parse(
-    response: httpx.Response, model_cls: type[T], label: str
-) -> tuple[T, str, int | None, int | None, int | None] | None:
-    try:
-        envelope = response.json()
-        content = envelope["choices"][0]["message"]["content"]
-    except (ValueError, KeyError, IndexError, TypeError) as exc:
-        print(f"Warning: {label} LLM returned an unreadable envelope: {exc}")
-        return None
-
-    if not isinstance(content, str):
-        print(f"Warning: {label} LLM returned non-text content.")
-        return None
-
-    try:
-        data = model_cls.model_validate_json(_extract_json(content))
-    except ValidationError as exc:
-        print(
-            f"Warning: {label} LLM output did not satisfy "
-            f"{model_cls.__name__} ({exc.error_count()} error(s))"
-        )
-        return None
-
-    model_used = envelope.get("model") or label
-    usage = envelope.get("usage") or {}
-    prompt_tokens = usage.get("prompt_tokens")
-    completion_tokens = usage.get("completion_tokens")
-    total_tokens = usage.get("total_tokens")
-    return data, model_used, total_tokens, prompt_tokens, completion_tokens
-
-
-async def _complete(
-    *,
-    model_cls: type[T],
-    schema_name: str,
-    system: str,
-    user: str | Callable[[int], str],
-    model: str,
-    max_completion_tokens: int,
-    tier: Literal["fast", "strong"] = "fast",
-    temperature: float = _TEMPERATURE,
-) -> LLMResult[T] | None:
-    """Call the provider chain until one returns valid output, else None."""
-    chain = _providers(model, tier=tier)
-    if not chain:
-        return None
-
-    schema = _strict_schema(model_cls)
-
-    async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
-        for provider_index, provider in enumerate(chain):
-            user_prompt = user(provider.max_input_chars) if callable(user) else user
-            response_mode: Literal["json_schema", "json_object"] = "json_schema"
-            started = time.perf_counter()
-
-            for _attempt in range(_MAX_ATTEMPTS):
-                body = _build_body(
-                    provider,
-                    system=system,
-                    user=user_prompt,
-                    schema_name=schema_name,
-                    schema=schema,
-                    max_completion_tokens=max_completion_tokens,
-                    response_mode=response_mode,
-                    temperature=temperature,
-                )
-
-                try:
-                    response = await client.post(
-                        f"{provider.base_url}/chat/completions",
-                        headers={"Authorization": f"Bearer {provider.api_key}"},
-                        json=body,
-                    )
-                except httpx.RequestError as exc:
-                    print(f"Warning: {provider.label} LLM request could not be sent: {exc}")
-                    break
-
-                status = response.status_code
-
-                if status == 429 or status >= 500:
-                    retry_after = response.headers.get("Retry-After")
-                    suffix = f" (Retry-After: {retry_after})" if retry_after else ""
-                    print(
-                        f"Warning: {provider.label} LLM is unavailable "
-                        f"({status}){suffix}."
-                    )
-                    break
-
-                if _should_downgrade_schema(status, response.text) and response_mode == "json_schema":
-                    # Provider doesn't implement strict json_schema (common across
-                    # OpenAI-compatible routers). Retry cleanly with json_object.
-                    response_mode = "json_object"
-                    continue
-
-                if status >= 400:
-                    print(
-                        f"Warning: {provider.label} LLM rejected the request "
-                        f"({status}): {response.text[:500]}"
-                    )
-                    return None
-
-                parsed = _parse(response, model_cls, provider.label)
-                if parsed is not None:
-                    data, model_used, total_tokens, prompt_tokens, completion_tokens = parsed
-                    latency_ms = int((time.perf_counter() - started) * 1000)
-                    if total_tokens is not None:
-                        print(
-                            f"{provider.label} LLM {schema_name}: "
-                            f"{total_tokens} tokens ({model_used}) in {latency_ms}ms"
-                        )
-                    return LLMResult(
-                        data=data,
-                        model=model_used,
-                        total_tokens=total_tokens,
-                        provider=provider.label,
-                        prompt_tokens=prompt_tokens,
-                        completion_tokens=completion_tokens,
-                        latency_ms=latency_ms,
-                        used_fallback=provider_index > 0,
-                    )
-
-    return None
-
-
-# --------------------------------------------------------------------------
-# Streaming chat completion (SSE)
-# --------------------------------------------------------------------------
-
-
 @dataclass(frozen=True)
 class StreamEvent:
     """One event yielded by `stream_chat_completion`."""
@@ -513,159 +510,107 @@ class StreamEvent:
     latency_ms: int = 0
     used_fallback: bool = False
     error: str = ""
+    failure: LLMFailure | None = None
+    source_count: int = 0
 
 
 async def stream_chat_completion(
     messages: list[dict[str, str]],
     *,
-    model: str | None = None,
-    temperature: float = 0.3,
-    max_tokens: int = 1_500,
+    passages: list[str] | None = None,
+    max_tokens: int = 800,
 ) -> AsyncIterator[StreamEvent]:
-    """Stream tokens from the provider chain using OpenAI-compatible SSE.
-
-    Falls back to the next provider only if no token has been emitted yet,
-    preventing spliced responses from two different models.
-    """
-    chain = _providers(model or settings.LLM_MODEL_FAST, tier="fast")
-    if not chain:
-        yield StreamEvent(type="error", error="No LLM provider is configured.")
+    """Stream only answer deltas. Callers supply ranked, unnumbered passages."""
+    targets = _targets("rag_chat")
+    if not targets:
+        yield StreamEvent("error", error="unconfigured", failure=LLMFailure("unconfigured"))
         return
-
-    last_error = "All LLM providers failed to respond."
-
-    async with httpx.AsyncClient(timeout=_STREAM_TIMEOUT) as client:
-        for provider_index, provider in enumerate(chain):
-            started = time.perf_counter()
-            emitted_any = False
-            prompt_tokens: int | None = None
-            completion_tokens: int | None = None
-            total_tokens: int | None = None
-            model_used = provider.model
-
-            payload: dict[str, Any] = {
-                "model": provider.model,
-                "messages": messages,
-                "temperature": temperature,
-                "stream": True,
-                "stream_options": {"include_usage": True},
-            }
-            if provider.label == "groq":
-                payload["max_completion_tokens"] = max_tokens
-                payload["reasoning_effort"] = _REASONING_EFFORT
-                payload["reasoning_format"] = _REASONING_FORMAT
-            else:
-                payload["max_tokens"] = max_tokens
-
-            for strip_stream_options in (False, True):
-                if strip_stream_options:
-                    payload.pop("stream_options", None)
-
-                try:
-                    async with client.stream(
-                        "POST",
-                        f"{provider.base_url}/chat/completions",
-                        headers={
-                            "Authorization": f"Bearer {provider.api_key}",
-                            "Accept": "text/event-stream",
-                        },
-                        json=payload,
-                    ) as response:
-                        status = response.status_code
-                        if status == 400 and not strip_stream_options:
-                            body_text = (await response.aread()).decode("utf-8", errors="ignore")
-                            if "stream_options" in body_text.lower():
-                                continue
-                            last_error = f"Provider rejected request ({status})."
-                            yield StreamEvent(type="error", error=last_error, provider=provider.label, model=model_used)
-                            return
-
-                        if status == 429 or status >= 500:
-                            last_error = f"{provider.label} unavailable ({status})."
-                            break
-
-                        if status >= 400:
-                            last_error = f"{provider.label} rejected request ({status})."
-                            yield StreamEvent(type="error", error=last_error, provider=provider.label, model=model_used)
-                            return
-
-                        async for line in response.aiter_lines():
-                            if not line or not line.startswith("data:"):
-                                continue
-                            data_str = line[5:].strip()
-                            if data_str == "[DONE]":
-                                break
-                            try:
-                                chunk = json.loads(data_str)
-                            except ValueError:
-                                continue
-
-                            if chunk.get("model"):
-                                model_used = str(chunk["model"])
-
-                            usage = chunk.get("usage")
-                            if isinstance(usage, dict):
-                                prompt_tokens = usage.get("prompt_tokens", prompt_tokens)
-                                completion_tokens = usage.get("completion_tokens", completion_tokens)
-                                total_tokens = usage.get("total_tokens", total_tokens)
-
-                            choices = chunk.get("choices") or []
-                            if not choices:
-                                continue
-                            delta = choices[0].get("delta") or {}
-                            content = delta.get("content")
-                            if isinstance(content, str) and content:
-                                emitted_any = True
-                                yield StreamEvent(
-                                    type="token",
-                                    text=content,
-                                    provider=provider.label,
-                                    model=model_used,
-                                )
-
-                        latency_ms = int((time.perf_counter() - started) * 1000)
-                        if emitted_any:
-                            yield StreamEvent(
-                                type="done",
-                                provider=provider.label,
-                                model=model_used,
-                                prompt_tokens=prompt_tokens,
-                                completion_tokens=completion_tokens,
-                                total_tokens=total_tokens,
-                                latency_ms=latency_ms,
-                                used_fallback=provider_index > 0,
-                            )
-                            return
-
-                        last_error = f"{provider.label} returned an empty stream."
+    if max_tokens < 1:
+        yield StreamEvent("error", error="invalid_input", failure=LLMFailure("invalid_input"))
+        return
+    target = targets[0]
+    if failure := _cooling(target):
+        yield StreamEvent("error", error=failure.code, failure=failure)
+        return
+    body = target.body(messages, min(max_tokens, budget.CHAT_OUTPUT))
+    body["stream"] = True
+    try:
+        count = budget.fit_chat(body, passages or [])
+    except ValueError:
+        yield StreamEvent("error", error="budget", failure=LLMFailure("budget"))
+        return
+    meta = {"provider": target.label, "model": target.model, "source_count": count}
+    attempt = _Attempt(target)
+    emitted = stopped = done = False
+    # Bound network awaits individually so a suspended yield never cancels
+    # the caller's unrelated work.
+    deadline = asyncio.get_running_loop().time() + _DEADLINE
+    request = _http().build_request(
+        "POST",
+        f"{target.base_url}/chat/completions",
+        headers=target.headers,
+        json=body,
+        timeout=_STREAM_TIMEOUT,
+    )
+    async with attempt.record(
+        "rag_chat", budget.estimate(body) + body["max_completion_tokens"]
+    ) as action:
+        async with asyncio.timeout_at(deadline):
+            response = await _http().send(request, stream=True)
+        try:
+            attempt.failure = _http_failure(response)
+            if not attempt.failure:
+                lines = response.aiter_lines()
+                while True:
+                    async with asyncio.timeout_at(deadline):
+                        line = await anext(lines, None)
+                    if line is None:
                         break
-                except httpx.RequestError as exc:
-                    last_error = f"{provider.label} connection failed: {exc}"
-                    if emitted_any:
-                        yield StreamEvent(
-                            type="error",
-                            error=last_error,
-                            provider=provider.label,
-                            model=model_used,
-                            latency_ms=int((time.perf_counter() - started) * 1000),
-                        )
-                        return
-                    break
-
-    yield StreamEvent(type="error", error=last_error)
-
-
-# --------------------------------------------------------------------------
-# Embeddings (optional — used for hybrid semantic + FTS search)
-# --------------------------------------------------------------------------
+                    if not line.startswith("data:"):
+                        continue
+                    payload = line[5:].strip()
+                    if payload == "[DONE]":
+                        done = True
+                        break
+                    chunk = json.loads(payload)
+                    if "error" in chunk:
+                        raise ValueError("Stream error")
+                    attempt.usage.update(_usage(chunk))
+                    choices = chunk.get("choices")
+                    if not choices:
+                        continue
+                    choice = choices[0]
+                    text = (choice.get("delta") or {}).get("content")
+                    if text:
+                        if stopped or not isinstance(text, str):
+                            raise ValueError("Invalid delta")
+                        if not emitted:
+                            action.first_token()
+                            emitted = True
+                        yield StreamEvent("token", text=text, **meta)
+                    finish = choice.get("finish_reason")
+                    if finish is not None:
+                        if finish != "stop":
+                            break
+                        stopped = True
+                if not (emitted and stopped and done):
+                    attempt.failure = LLMFailure("truncated")
+        finally:
+            await response.aclose()
+    if attempt.failure:
+        yield StreamEvent("error", error=attempt.failure.code, failure=attempt.failure, **meta)
+    else:
+        yield StreamEvent("done", latency_ms=attempt.latency_ms, **meta, **attempt.usage)
 
 
 async def embed_texts(texts: list[str]) -> list[list[float]] | None:
-    """Return embedding vectors for ``texts``, or None when unconfigured/failing."""
-    if not texts or not embeddings_configured():
+    """Return embedding vectors for ``texts``, or None on provider failure."""
+    api_key = settings.EMBEDDINGS_API_KEY
+    base_url = settings.EMBEDDINGS_BASE_URL
+    if not texts or not api_key or not base_url:
         return None
 
-    base_url = settings.EMBEDDINGS_BASE_URL.rstrip("/")  # type: ignore[union-attr]
+    base_url = base_url.rstrip("/")
     payload: dict[str, Any] = {
         "model": settings.EMBEDDINGS_MODEL,
         "input": [text[:8_000] for text in texts],
@@ -673,25 +618,27 @@ async def embed_texts(texts: list[str]) -> list[list[float]] | None:
     if "text-embedding-3" in settings.EMBEDDINGS_MODEL:
         payload["dimensions"] = settings.EMBEDDINGS_DIMENSIONS
 
-    try:
-        async with httpx.AsyncClient(timeout=_REQUEST_TIMEOUT) as client:
-            response = await client.post(
-                f"{base_url}/embeddings",
-                headers={"Authorization": f"Bearer {settings.EMBEDDINGS_API_KEY}"},
-                json=payload,
-            )
-        if response.status_code >= 400:
-            print(f"Warning: embeddings request failed ({response.status_code}): {response.text[:300]}")
-            return None
-        envelope = response.json()
-        items = sorted(envelope.get("data") or [], key=lambda item: item.get("index", 0))
-        vectors = [item["embedding"] for item in items if isinstance(item.get("embedding"), list)]
-        if len(vectors) != len(texts):
-            return None
-        return vectors
-    except (httpx.RequestError, ValueError, KeyError, TypeError) as exc:
-        print(f"Warning: embeddings request failed: {exc}")
+    provider = "openai" if base_url == _OPENAI_URL else "embeddings"
+    target = _Target(provider, base_url, api_key, settings.EMBEDDINGS_MODEL)
+    if _cooling(target):
         return None
+    attempt = _Attempt(target)
+    reserved_tokens = len(json.dumps(payload, ensure_ascii=False).encode())
+    async with attempt.record("embeddings", reserved_tokens):
+        response = await _http().post(
+            f"{target.base_url}/embeddings",
+            headers=target.headers,
+            json=payload,
+        )
+        attempt.failure = _http_failure(response)
+        if not attempt.failure:
+            envelope = response.json()
+            attempt.usage = _usage(envelope)
+            items = sorted(envelope.get("data") or [], key=lambda item: item.get("index", 0))
+            vectors = [item["embedding"] for item in items if isinstance(item.get("embedding"), list)]
+            if len(vectors) != len(texts):
+                raise ValueError("Missing embedding vectors")
+    return None if attempt.failure else vectors
 
 
 # --------------------------------------------------------------------------
@@ -702,7 +649,7 @@ _GROUNDING = (
     "Work only from the text provided. Never add facts that are not in it. "
     "The text may come from OCR of a scan or photo and can contain garbled "
     "fragments and broken words — ignore those rather than guessing what they "
-    "meant. It may also be only the beginning of a longer document, so do not "
+    "meant. It may also be excerpts from a longer document, so do not "
     "claim to cover material you were not given."
 )
 
@@ -784,52 +731,49 @@ def _heading(title: str | None) -> str:
 
 async def summarise_document(
     content_text: str, *, title: str | None = None
-) -> LLMResult[DocumentSummary] | None:
+) -> LLMResult[DocumentSummary] | LLMFailure:
     if not content_text or not content_text.strip():
-        return None
+        return LLMFailure("invalid_input")
 
     return await _complete(
+        task="summary",
+        source=content_text,
         model_cls=DocumentSummary,
         schema_name="document_summary",
         system=_SUMMARY_SYSTEM,
-        user=lambda max_chars: f"{_summary_instruction(_heading(title))}\n\n---\n{_clip(content_text, max_chars)}",
-        model=settings.LLM_MODEL_FAST,
-        max_completion_tokens=1_200,
-        tier="fast",
+        user=f"{_summary_instruction(_heading(title))}\n\n---\n",
     )
 
 
 async def generate_flashcards(
     content_text: str, *, title: str | None = None
-) -> LLMResult[FlashcardSet] | None:
+) -> LLMResult[FlashcardSet] | LLMFailure:
     if not content_text or not content_text.strip():
-        return None
+        return LLMFailure("invalid_input")
 
     return await _complete(
+        task="flashcards",
+        source=content_text,
         model_cls=FlashcardSet,
         schema_name="flashcard_set",
         system=_FLASHCARDS_SYSTEM,
-        user=lambda max_chars: f"{_flashcards_instruction(_heading(title))}\n\n---\n{_clip(content_text, max_chars)}",
-        model=settings.LLM_MODEL_STRONG,
-        max_completion_tokens=2_500,
-        tier="strong",
+        user=f"{_flashcards_instruction(_heading(title))}\n\n---\n",
     )
 
 
 async def generate_quiz(
     content_text: str, *, title: str | None = None
-) -> LLMResult[QuizSet] | None:
+) -> LLMResult[QuizSet] | LLMFailure:
     if not content_text or not content_text.strip():
-        return None
+        return LLMFailure("invalid_input")
 
     return await _complete(
+        task="quiz",
+        source=content_text,
         model_cls=QuizSet,
         schema_name="quiz_set",
         system=_QUIZ_SYSTEM,
-        user=lambda max_chars: f"{_quiz_instruction(_heading(title))}\n\n---\n{_clip(content_text, max_chars)}",
-        model=settings.LLM_MODEL_STRONG,
-        max_completion_tokens=2_500,
-        tier="strong",
+        user=f"{_quiz_instruction(_heading(title))}\n\n---\n",
     )
 
 
@@ -839,23 +783,22 @@ async def explain_concept(
     *,
     level: Literal["eli5", "undergrad", "exam_prep"] = "undergrad",
     title: str | None = None,
-) -> LLMResult[TutorExplanation] | None:
+) -> LLMResult[TutorExplanation] | LLMFailure:
     if not concept or not concept.strip():
-        return None
+        return LLMFailure("invalid_input")
 
     return await _complete(
+        task="tutor_explain",
+        source=context_text,
         model_cls=TutorExplanation,
         schema_name="tutor_explanation",
         system=_TUTOR_EXPLAIN_SYSTEM,
-        user=lambda max_chars: (
+        user=(
             f"Document{_heading(title)}\n"
             f"Explanation level: {level}\n"
             f"Concept or passage to explain:\n{concept.strip()[:2_000]}\n\n"
-            f"--- Document context ---\n{_clip(context_text, min(max_chars, 24_000))}"
+            f"--- Document context ---\n"
         ),
-        model=settings.LLM_MODEL_FAST,
-        max_completion_tokens=1_200,
-        tier="fast",
     )
 
 
@@ -867,25 +810,28 @@ async def generate_practice_set(
     mcq_count: int = 3,
     short_answer_count: int = 2,
     title: str | None = None,
-) -> LLMResult[TutorPracticeSet] | None:
+) -> LLMResult[TutorPracticeSet] | LLMFailure:
     if not context_text or not context_text.strip():
-        return None
+        return LLMFailure("invalid_input")
 
-    focus_line = f"Topic focus: {topic.strip()}" if topic and topic.strip() else "Topic focus: overall key ideas"
+    focus_line = (
+        f"Topic focus: {topic.strip()}"
+        if topic and topic.strip()
+        else "Topic focus: overall key ideas"
+    )
     return await _complete(
+        task="tutor_practice",
+        source=context_text,
         model_cls=TutorPracticeSet,
         schema_name="tutor_practice_set",
         system=_TUTOR_PRACTICE_SYSTEM,
-        user=lambda max_chars: (
+        user=(
             f"Create a practice set for document{_heading(title)}.\n"
             f"Difficulty: {difficulty}\n"
             f"{focus_line}\n"
             f"Include exactly {mcq_count} MCQ questions and {short_answer_count} short-answer prompts.\n\n"
-            f"--- Document context ---\n{_clip(context_text, min(max_chars, 28_000))}"
+            f"--- Document context ---\n"
         ),
-        model=settings.LLM_MODEL_STRONG,
-        max_completion_tokens=2_500,
-        tier="strong",
     )
 
 
@@ -896,28 +842,27 @@ async def grade_short_answer(
     *,
     rubric_points: list[str] | None = None,
     title: str | None = None,
-) -> LLMResult[TutorGradeResult] | None:
+) -> LLMResult[TutorGradeResult] | LLMFailure:
     if not question.strip() or not student_answer.strip():
-        return None
+        return LLMFailure("invalid_input")
 
     rubric_block = ""
     if rubric_points:
         rubric_block = "Rubric points:\n" + "\n".join(f"- {p}" for p in rubric_points[:8]) + "\n\n"
 
     return await _complete(
+        task="tutor_grade",
+        source=context_text,
         model_cls=TutorGradeResult,
         schema_name="tutor_grade_result",
         system=_TUTOR_GRADE_SYSTEM,
-        user=lambda max_chars: (
+        user=(
             f"Document{_heading(title)}\n"
             f"Question: {question.strip()[:1_000]}\n\n"
             f"{rubric_block}"
             f"Student answer:\n{student_answer.strip()[:3_000]}\n\n"
-            f"--- Reference document context ---\n{_clip(context_text, min(max_chars, 20_000))}"
+            f"--- Reference document context ---\n"
         ),
-        model=settings.LLM_MODEL_STRONG,
-        max_completion_tokens=1_000,
-        tier="strong",
     )
 
 
@@ -929,14 +874,11 @@ async def triage_document(
     filename: str | None = None,
     current_subject: str | None = None,
     current_category: str | None = None,
-) -> LLMResult[DocumentTriageResult] | None:
+) -> LLMResult[DocumentTriageResult] | LLMFailure:
     subjects_line = ", ".join(subjects[:120]) if subjects else "(none provided)"
-    sample = content_text.strip()
-    if len(sample) > 12_000:
-        # Take head + tail so OCR quality issues later in the file still show up.
-        sample = sample[:8_000] + "\n...\n" + sample[-4_000:]
-
     return await _complete(
+        task="triage",
+        source=content_text.strip() or "(empty - no text extracted)",
         model_cls=DocumentTriageResult,
         schema_name="document_triage",
         system=_TRIAGE_SYSTEM,
@@ -947,11 +889,8 @@ async def triage_document(
             f"Uploader selected category: {current_category or 'none'}\n"
             f"Allowed subjects: {subjects_line}\n\n"
             f"Extracted text sample ({len(content_text.strip())} total chars):\n"
-            f"---\n{sample or '(empty — no text extracted)'}"
+            f"---\n"
         ),
-        model=settings.LLM_MODEL_FAST,
-        max_completion_tokens=800,
-        tier="fast",
     )
 
 

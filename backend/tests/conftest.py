@@ -1,10 +1,16 @@
 import os
 import pytest
-from dotenv import load_dotenv
 
-load_dotenv()
-os.environ.setdefault("SUPABASE_URL", "https://test.supabase.co")
-os.environ.setdefault("SUPABASE_KEY", "test-key-anon")
+
+os.environ.setdefault("DATABASE_URL", "postgresql://localhost/test")
+os.environ.setdefault("SECRET_KEY", "offline-test-only")
+os.environ.setdefault("AWS_EC2_METADATA_DISABLED", "true")
+os.environ["SUPABASE_URL"] = "https://test.supabase.co"
+os.environ["SUPABASE_KEY"] = "test-key-anon"
+os.environ["SENTRY_DSN"] = ""
+os.environ["GROQ_API_KEY"] = ""
+os.environ["LLM_FALLBACK_ENABLED"] = "false"
+os.environ["EMBEDDINGS_API_KEY"] = ""
 
 from httpx import AsyncClient, ASGITransport
 from fastapi.testclient import TestClient
@@ -27,7 +33,9 @@ def reset_rate_limits():
     from app.routers.ai_content import limiter as ai_content_limiter
     from app.routers.documents import limiter as documents_limiter
 
-    for limiter in (app_limiter, documents_limiter, ai_content_limiter):
+    from app.ai_admission import limiter as paid_limiter
+
+    for limiter in (app_limiter, documents_limiter, ai_content_limiter, paid_limiter):
         reset = getattr(limiter._storage, "reset", None)
         if callable(reset):
             reset()

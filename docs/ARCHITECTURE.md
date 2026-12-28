@@ -55,7 +55,9 @@ flowchart LR
 | Testing | Pytest, pytest-asyncio, pytest-mock, Playwright |
 | Quality and CI | ESLint 9, Prettier 3, GitHub Actions, Node.js 20 CI job, Python 3.11 CI job |
 
-No application AI integration was detected. The `OPENAI_API_KEY` setting in the Supabase Studio configuration is a stock/local Studio option, not an Academic Portal runtime dependency.
+Admins can generate structured drafts with Groq or paste JSON. The backend validates both and only the admin publication RPC can publish a version. The admin preview flags drafts based on sampled excerpts. Students read published content under existing database policies. Live chat and tutor helpers have no public routes. The verified history dependency binds the authenticated owner to service-only RPCs. Document replacement rotates the revision, immediately hiding prior chunks and sessions.
+
+The service-only `ai_transition` RPC serializes short ledger updates under a transaction advisory lock. Each actor and client UUID identifies one action. Dispatch moves the maximum attempt estimate from reserved to charged before HTTP. Known usage settles once. The generated draft and successful outcome commit together, so retries can recover the saved version. A separate best-effort usage log supplies list-price estimates and provider outcomes to the AAL2 admin report. Missing telemetry cannot release funds. See [provider configuration](ENV_VARS.md).
 
 ## Repository structure
 
