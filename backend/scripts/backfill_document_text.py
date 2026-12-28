@@ -1,91 +1,147 @@
-"""Populate searchable content for existing approved documents.
+"""Re-extract approved documents from R2 with page-level provenance.
 
-Run from the backend directory with the production Supabase and R2 environment
-variables loaded. The script only updates approved documents whose content is
-currently unpopulated, and skips legacy non-R2 URLs plus unsupported file types.
-
-Rows that stay unpopulated — a scan Tesseract cannot read, or a host without
-the binary installed — are picked up again by every later run, which is what
-makes the job safe to re-run after installing OCR support. Nothing that already
-holds real text is ever selected, so a re-run cannot overwrite good content.
+Run from the backend directory with the Supabase and R2 environment loaded.
+The default selection includes legacy rows with no provenance and files with
+deferred OCR. Use --include-partial to retry other incomplete extractions.
 """
 
 import argparse
 import asyncio
-import os
-from pathlib import Path
+import hashlib
+import json
+from dataclasses import dataclass
 
-from app.file_types import extract_text, spec_for_filename
-from app.storage import download_from_r2, key_from_public_url
 from app.db import supabase
+from app.file_types import OCR_PENDING_METHOD, extract_document, spec_for_filename
+from app.storage import download_from_r2, key_from_public_url
 
-# "Unpopulated" has to mean NULL *or* whitespace-only. The text-only extractor
-# that ran before OCR existed stored the empty text layer of a scanned PDF
-# verbatim, leaving rows holding a couple of stray newlines — which `is.null`
-# misses, and which `content_text.eq.` (empty string) misses too. The POSIX
-# regex is the only one of the three that matches them.
-_UNPOPULATED = "content_text.is.null,content_text.match.^[[:space:]]*$"
+_BATCH_SIZE = 25
+_FIELDS = "id,file_url,file_sha256,ai_revision,content_text,extraction_pages,extraction_partial"
+# Quote the JSON array as one PostgREST filter value inside or().
+_DEFERRED_OCR = "extraction_pages.cs." + json.dumps(json.dumps([{"method": OCR_PENDING_METHOD}]))
 
 
-async def backfill(limit: int | None = None, only_null: bool = False) -> tuple[int, int, int, int]:
-    query = (
-        supabase.table("documents")
-        .select("id, file_url")
-        .eq("status", "approved")
-    )
-    query = query.is_("content_text", "null") if only_null else query.or_(_UNPOPULATED)
-    query = query.order("id")
-    if limit is not None:
-        query = query.limit(limit)
+@dataclass
+class BackfillCounts:
+    ready: int = 0
+    partial: int = 0
+    empty: int = 0
+    skipped: int = 0
+    failed: int = 0
 
-    rows = query.execute().data or []
-    updated = empty = skipped = failed = 0
 
-    for row in rows:
-        document_id = row["id"]
-        file_url = row.get("file_url") or ""
-        key = key_from_public_url(file_url)
-        spec = spec_for_filename(Path(file_url.split("?", 1)[0]).name)
-        if not key or spec is None or spec.kind not in {"pdf", "text", "image"}:
-            skipped += 1
-            print(f"skip {document_id}: unsupported or non-R2 URL")
-            continue
+async def backfill(
+    limit: int | None = None,
+    only_null: bool = False,
+    *,
+    include_partial: bool = False,
+    document_id: int | None = None,
+    after_id: int | None = None,
+    dry_run: bool = False,
+) -> BackfillCounts:
+    counts = BackfillCounts()
+    selected = 0
+    cursor = after_id
+    while limit is None or selected < limit:
+        batch_size = _BATCH_SIZE if limit is None else min(_BATCH_SIZE, limit - selected)
+        query = supabase.table("documents").select(_FIELDS).eq("status", "approved")
+        if only_null:
+            query = query.is_("content_text", "null")
+        else:
+            additional = "extraction_partial.eq.true" if include_partial else _DEFERRED_OCR
+            query = query.or_(f"extraction_pages.is.null,{additional}")
+        if document_id is not None:
+            query = query.eq("id", document_id)
+        if cursor is not None:
+            query = query.gt("id", cursor)
+        rows = query.order("id").limit(batch_size).execute().data or []
+        for row in rows:
+            outcome = await _reextract(row, dry_run)
+            setattr(counts, outcome, getattr(counts, outcome) + 1)
+        if len(rows) < batch_size:
+            break
+        selected += len(rows)
+        cursor = rows[-1]["id"]
+    return counts
 
-        try:
-            data = await download_from_r2(key)
-            # max_ocr_pages=None: nothing is waiting on this job, so a long
-            # scan gets OCR'd in full here rather than skipped as it is on the
-            # upload path.
-            content_text = await asyncio.to_thread(extract_text, spec, data, max_ocr_pages=None)
-            supabase.table("documents").update({"content_text": content_text}).eq("id", document_id).execute()
-            if content_text and content_text.strip():
-                updated += 1
-                print(f"updated {document_id}: {len(content_text)} chars")
-            else:
-                # Not a failure: an unreadable scan, or a host with no
-                # Tesseract. Stays unpopulated so a later run picks it up.
-                empty += 1
-                print(f"no text {document_id}: nothing readable, will be retried")
-        except Exception as error:
-            failed += 1
-            print(f"failed {document_id}: {error}")
 
-    return updated, empty, skipped, failed
+async def _reextract(row: dict, dry_run: bool) -> str:
+    document_id = row["id"]
+    key = key_from_public_url(row.get("file_url"))
+    spec = spec_for_filename(key)
+    if not key or spec is None or spec.kind not in {"pdf", "text", "image"}:
+        print(f"skip {document_id}: unsupported or non-R2 URL")
+        return "skipped"
+
+    try:
+        data = await download_from_r2(key)
+        if row["file_sha256"] and hashlib.sha256(data).hexdigest() != row["file_sha256"]:
+            print(f"failed {document_id}: stored file checksum differs from document")
+            return "failed"
+
+        result = await asyncio.to_thread(extract_document, spec, data, max_ocr_pages=None)
+        if not (result.content_text or "").strip() and (row["content_text"] or "").strip():
+            print(f"failed {document_id}: re-extraction found no text, retaining existing content")
+            return "failed"
+
+        payload = {
+            "content_text": result.content_text,
+            "extraction_pages": result.pages,
+            "extraction_partial": result.partial,
+        }
+        if all(row[field] == value for field, value in payload.items()):
+            print(f"skip {document_id}: extraction unchanged")
+            return "skipped"
+
+        if not dry_run:
+            updated = (
+                supabase.table("documents")
+                .update(payload)
+                .eq("id", document_id)
+                .eq("status", "approved")
+                .eq("ai_revision", row["ai_revision"])
+                .select("id")
+                .execute()
+            )
+            if not updated.data:
+                print(f"skip {document_id}: document changed during extraction")
+                return "skipped"
+
+        outcome = "partial" if result.partial else "ready" if (result.content_text or "").strip() else "empty"
+        prefix = "would update" if dry_run else "updated"
+        print(f"{prefix} {document_id}: {outcome}, {len(result.content_text or '')} chars")
+        return outcome
+    except Exception as error:  # noqa: BLE001 - continue the backfill after a document fails
+        print(f"failed {document_id}: {type(error).__name__}")
+        return "failed"
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--limit", type=int, help="Only process the first N rows")
-    parser.add_argument(
-        "--only-null",
-        action="store_true",
-        help="Only revisit rows whose content is NULL, leaving whitespace-only scans alone",
-    )
+    parser.add_argument("--limit", type=int, help="Only process the first N eligible rows")
+    parser.add_argument("--only-null", action="store_true", help="Only process rows whose content is NULL")
+    parser.add_argument("--include-partial", action="store_true", help="Retry all partial extractions")
+    parser.add_argument("--document-id", type=int, help="Process a single approved document")
+    parser.add_argument("--after-id", type=int, help="Resume after this document ID")
+    parser.add_argument("--dry-run", action="store_true", help="Extract and report without changing rows")
     args = parser.parse_args()
-    updated, empty, skipped, failed = asyncio.run(backfill(args.limit, args.only_null))
+    if args.limit is not None and args.limit < 1:
+        parser.error("--limit must be positive")
+    if args.only_null and args.include_partial:
+        parser.error("--only-null and --include-partial are mutually exclusive")
+    counts = asyncio.run(
+        backfill(
+            args.limit,
+            args.only_null,
+            include_partial=args.include_partial,
+            document_id=args.document_id,
+            after_id=args.after_id,
+            dry_run=args.dry_run,
+        )
+    )
     print(
-        f"Backfill complete: {updated} updated, {empty} without readable text, "
-        f"{skipped} skipped, {failed} failed"
+        f"Backfill complete: {counts.ready} ready, {counts.partial} partial, "
+        f"{counts.empty} without readable text, {counts.skipped} skipped, {counts.failed} failed"
     )
 
 

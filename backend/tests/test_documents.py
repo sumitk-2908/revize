@@ -8,7 +8,7 @@ from fastapi import HTTPException, UploadFile
 from unittest.mock import patch, MagicMock, AsyncMock
 from app.main import app
 from app.auth import verify_token, verify_admin
-from app.file_types import MAX_EXTRACTED_TEXT_CHARS, extract_text, spec_for_filename
+from app.file_types import ExtractionResult, MAX_EXTRACTED_TEXT_CHARS, extract_text, spec_for_filename
 from app.storage import document_storage_key
 from app.routers.documents import validate_and_store_upload
 
@@ -321,6 +321,56 @@ async def test_resubmit_duplicate_lookup_excludes_current_document(monkeypatch):
     query.neq.assert_called_once_with("id", 17)
 
 
+@pytest.mark.parametrize("committed", [True, False])
+def test_resubmit_replacement_updates_extraction_only_for_current_revision(
+    monkeypatch, test_client, mock_upload_file_text, committed,
+):
+    from app.routers import documents
+
+    app.dependency_overrides[verify_token] = lambda: {"id": "owner"}
+    db = MagicMock()
+    delete = AsyncMock()
+    extraction = ExtractionResult(
+        "Replacement text",
+        [{"page_number": None, "text": "Replacement text", "method": "text"}],
+        False,
+    )
+    replacement = documents.StoredUpload(
+        "https://files.example/new/notes.md", None, 0.01, None, extraction, "a" * 64, ["new/notes.md"],
+    )
+    monkeypatch.setattr(documents, "supabase", db)
+    monkeypatch.setattr(documents, "delete_from_r2", delete)
+    monkeypatch.setattr(documents, "key_from_public_url", lambda url: url.rsplit("/", 1)[-1] if url else None)
+    monkeypatch.setattr(documents, "validate_and_store_upload", AsyncMock(return_value=replacement))
+    table = db.table.return_value
+    selection = table.select.return_value.eq.return_value
+    selection.execute.return_value.data = [{
+        "id": 17,
+        "uploaded_by": "owner",
+        "status": "rejected",
+        "ai_revision": "current-revision",
+        "file_url": "https://files.example/old-notes.md",
+    }]
+    update = table.update.return_value.eq.return_value.eq.return_value.eq.return_value
+    update.execute.return_value.data = [{"id": 17}] if committed else []
+
+    response = test_client.post(
+        "/api/v1/documents/17/resubmit",
+        data={"title": "Revision", "category": "notes"},
+        files={"file": mock_upload_file_text},
+    )
+
+    assert response.status_code == (200 if committed else 409)
+    update_query = table.update.return_value.eq.return_value
+    update_query.eq.assert_called_once_with("status", "rejected")
+    update_query.eq.return_value.eq.assert_called_once_with("ai_revision", "current-revision")
+    payload = table.update.call_args.args[0]
+    assert payload["content_text"] == extraction.content_text
+    assert payload["extraction_pages"] == extraction.pages
+    assert payload["extraction_partial"] is False
+    delete.assert_awaited_once_with(["old-notes.md"] if committed else ["new/notes.md"])
+
+
 # ---------------------------------------------------------------------------
 # Resource request linking (feature 9)
 # ---------------------------------------------------------------------------
@@ -388,9 +438,16 @@ async def test_upload_markdown_success(mock_upload_r2, mock_supabase, mock_uploa
     # Text files have no page count and no thumbnail to derive.
     assert payload["page_count"] is None
     assert payload["thumbnail_url"] is None
+    assert payload["extraction_pages"] == [
+        {"page_number": None, "text": payload["content_text"], "method": "text"},
+    ]
+    assert payload["extraction_partial"] is False
     # Stored as text/plain so an .md full of markup can never execute on R2.
     assert mock_upload_r2.call_args[0][2] == "text/plain; charset=utf-8"
-    assert mock_upload_r2.call_args[0][0] == "subjects/CS/general/Test Doc.md"
+    storage_key = mock_upload_r2.call_args[0][0].split("/")
+    assert storage_key[:3] == ["subjects", "CS", "general"]
+    assert len(storage_key[3]) == 32
+    assert storage_key[4] == "Test Doc.md"
 
 @pytest.mark.asyncio
 @patch("app.routers.documents.delete_from_r2", new_callable=AsyncMock)
@@ -413,6 +470,8 @@ async def test_upload_retries_with_bounded_text_on_tsvector_overflow(
         page_count=None,
         thumbnail_url=None,
         content_text=extracted_text,
+        extraction_pages=[{"page_number": None, "text": extracted_text, "method": "text"}],
+        extraction_partial=False,
         file_sha256="a" * 64,
         r2_keys=["notes.md"],
     )

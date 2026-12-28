@@ -13,10 +13,7 @@ import io
 import os
 import zipfile
 from dataclasses import dataclass
-from typing import Optional, TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    import fitz
+from typing import NotRequired, TypedDict
 
 MB = 1024 * 1024
 
@@ -27,9 +24,7 @@ MB = 1024 * 1024
 # applies the same bound independently for existing/backfilled rows.
 MAX_EXTRACTED_TEXT_CHARS = 200_000
 
-# A PDF that yields less than this after stripping whitespace has no usable
-# text layer — a scan, or slides exported as images — and is worth OCR'ing.
-# Set above zero because such files often still carry a stray page label.
+# A sparse PDF page may be a scan with a stray page label in its text layer.
 _MIN_PDF_TEXT_LAYER_CHARS = 50
 
 # Render resolution for OCR. 150 is the low end of what Tesseract reads
@@ -54,12 +49,25 @@ _MIN_OCR_CONFIDENCE = 60.0
 # portal actually receives — syllabi, notices and question papers run one to
 # three pages.
 #
-# Longer documents are skipped outright rather than truncated at four pages.
-# Truncating would leave content_text populated, and the backfill selects on
-# blank content, so pages past the limit would never be indexed by anything.
-# Skipping keeps the row on the backfill's work list, where OCR runs with no
-# request waiting on it — pass max_ocr_pages=None there to lift the limit.
+# PDFs beyond this limit defer OCR to the offline backfill. Their text
+# layers remain available to document search while OCR is pending.
 _MAX_INLINE_OCR_PAGES = 4
+OCR_PENDING_METHOD = "ocr_pending"
+
+
+class ExtractionPage(TypedDict):
+    page_number: int | None
+    text: str
+    method: str
+    confidence: NotRequired[float]
+    low_confidence: NotRequired[bool]
+
+
+@dataclass(frozen=True)
+class ExtractionResult:
+    content_text: str | None
+    pages: list[ExtractionPage] | None
+    partial: bool
 
 
 @dataclass(frozen=True)
@@ -121,14 +129,14 @@ _MAX_OOXML_EXPANSION = 200
 _MAX_OOXML_UNCOMPRESSED = 400 * MB
 
 
-def extension_of(filename: Optional[str]) -> str:
+def extension_of(filename: str | None) -> str:
     """Lower-cased extension without the dot, or '' when there isn't one."""
     if not filename:
         return ""
     return os.path.splitext(filename)[1].lstrip(".").lower()
 
 
-def spec_for_filename(filename: Optional[str]) -> Optional[FileSpec]:
+def spec_for_filename(filename: str | None) -> FileSpec | None:
     """Returns the FileSpec for a filename, or None if the type isn't allowed."""
     return ALLOWED_FILE_TYPES.get(extension_of(filename))
 
@@ -198,7 +206,7 @@ def _verify_text(data: bytes) -> None:
         raise ValueError("Text files must be UTF-8 encoded.")
 
 
-def _ocr_page(image) -> tuple[str, Optional[float]]:
+def _ocr_page(image) -> tuple[str, float | None]:
     """OCRs one rendered page into (text, mean word confidence).
 
     Uses ``image_to_data`` rather than ``image_to_string`` — it is the same
@@ -228,110 +236,131 @@ def _ocr_page(image) -> tuple[str, Optional[float]]:
     return text, (sum(confidences) / len(confidences) if confidences else None)
 
 
-def _ocr_pdf(document: Any, spec: FileSpec, max_chars: int) -> str:
-    """Renders and OCRs each page of an open PDF, skipping unreadable ones."""
-    from PIL import Image
-
-    pages: list[str] = []
-    unreadable = 0
-    remaining = max_chars
-    for page in document:
-        pix = page.get_pixmap(dpi=_OCR_DPI)
-        image = Image.frombytes("RGB", [pix.width, pix.height], pix.samples)
-        text, confidence = _ocr_page(image)
-        if confidence is None:
-            continue  # genuinely blank page, not a failed read
+def _ocr_record(
+    page: ExtractionPage,
+    text: str,
+    confidence: float | None,
+) -> tuple[ExtractionPage, bool]:
+    text = text.replace("\x00", "")
+    if confidence is not None:
+        page["confidence"] = confidence
         if confidence < _MIN_OCR_CONFIDENCE:
-            unreadable += 1
-            continue
-        pages.append(text)
-        remaining -= len(text) + 1  # +1 for the joining newline
-        if remaining <= 0:
-            break  # the cap would discard the rest anyway — don't pay to OCR it
-
-    if unreadable:
-        print(
-            f"Warning: discarded {unreadable} unreadable OCR page(s) in .{spec.ext} "
-            f"- confidence below {_MIN_OCR_CONFIDENCE:.0f}, likely handwriting"
-        )
-    return "\n".join(pages)
+            page["low_confidence"] = True
+            return page, True
+    elif text.strip():
+        page["low_confidence"] = True
+        return page, True
+    if text.strip():
+        page.update(text=text, method="ocr")
+    return page, False
 
 
-def _ocr_image(data: bytes, spec: FileSpec) -> Optional[str]:
-    """OCRs an uploaded image, or None when the read is too poor to index."""
-    from PIL import Image
+def _extract_pdf_page(page, allow_ocr: bool) -> tuple[ExtractionPage, bool]:
+    native_text = page.get_text("text").replace("\x00", "")
+    stripped_text = native_text.strip()
+    record: ExtractionPage = {
+        "page_number": page.number + 1,
+        "text": native_text if stripped_text else "",
+        "method": "pdf_text",
+    }
+    if len(stripped_text) >= _MIN_PDF_TEXT_LAYER_CHARS:
+        return record, False
+    marks = page.get_bboxlog()
+    if not marks or (stripped_text and all(kind.endswith("-text") for kind, _ in marks)):
+        return record, False
 
-    with Image.open(io.BytesIO(data)) as opened:
-        # Palette GIFs and RGBA PNGs both read better once flattened to RGB.
-        text, confidence = _ocr_page(opened.convert("RGB"))
+    if allow_ocr:
+        try:
+            from PIL import Image
 
-    if confidence is not None and confidence < _MIN_OCR_CONFIDENCE:
-        print(
-            f"Warning: discarded unreadable OCR output for .{spec.ext} "
-            f"- confidence {confidence:.0f} below {_MIN_OCR_CONFIDENCE:.0f}, likely handwriting"
-        )
-        return None
-    return text
+            pixmap = page.get_pixmap(dpi=_OCR_DPI)
+            image = Image.frombytes("RGB", (pixmap.width, pixmap.height), pixmap.samples)
+            text, confidence = _ocr_page(image)
+            if not record["text"]:
+                record["method"] = "ocr"
+            return _ocr_record(record, text, confidence)
+        except Exception as error:  # noqa: BLE001 - retain text from other pages after an OCR failure
+            print(f"Warning: PDF page {page.number + 1} OCR failed ({type(error).__name__})")
+
+    record["method"] = OCR_PENDING_METHOD
+    return record, True
+
+
+def _extract_pdf(data: bytes, max_chars: int, max_ocr_pages: int | None) -> ExtractionResult:
+    import fitz
+
+    pages: list[ExtractionPage] = []
+    pieces: list[str] = []
+    partial = False
+    remaining = max_chars
+    with fitz.open(stream=data, filetype="pdf") as document:
+        allow_ocr = max_ocr_pages is None or document.page_count <= max_ocr_pages
+        for page in document:
+            separator = 1 if pieces else 0
+            text_budget = max(0, remaining - separator)
+            record, page_partial = _extract_pdf_page(page, allow_ocr and text_budget > 0)
+            if not text_budget and record["method"] == OCR_PENDING_METHOD:
+                # Offline OCR cannot add text beyond the shared character cap.
+                record["method"] = "pdf_text"
+            text = record["text"]
+            if text:
+                record["text"] = text[:text_budget]
+                if record["text"]:
+                    pieces.append(record["text"])
+                    remaining -= len(record["text"]) + separator
+                page_partial |= len(text) > text_budget
+            pages.append(record)
+            partial |= page_partial
+    return ExtractionResult("\n".join(pieces), pages, partial)
+
+
+def extract_document(
+    spec: FileSpec,
+    data: bytes,
+    max_chars: int = MAX_EXTRACTED_TEXT_CHARS,
+    max_ocr_pages: int | None = _MAX_INLINE_OCR_PAGES,
+) -> ExtractionResult:
+    """Extract searchable text and preserve the original page slots of PDFs.
+
+    Deferred and failed OCR mark coverage partial. Low-confidence OCR does not
+    contribute searchable text, but any native text on that page remains usable.
+    The shared character cap applies to the text stored across all pages.
+    """
+    max_chars = max(0, min(max_chars, MAX_EXTRACTED_TEXT_CHARS))
+    if spec.kind == "pdf":
+        return _extract_pdf(data, max_chars, max_ocr_pages)
+
+    partial = False
+    page: ExtractionPage = {"page_number": None, "text": "", "method": "text"}
+    if spec.kind == "text":
+        page["text"] = data.decode("utf-8").replace("\x00", "")
+    elif spec.kind == "image":
+        page["method"] = "ocr"
+        try:
+            from PIL import Image
+
+            with Image.open(io.BytesIO(data)) as image:
+                text, confidence = _ocr_page(image.convert("RGB"))
+            page, partial = _ocr_record(page, text, confidence)
+        except Exception as error:  # noqa: BLE001 - represent an OCR failure as retryable
+            print(f"Warning: image OCR failed for .{spec.ext} ({type(error).__name__})")
+            page["method"] = OCR_PENDING_METHOD
+            partial = True
+        if partial and not page["text"]:
+            return ExtractionResult(None, [page], True)
+    else:
+        return ExtractionResult(None, None, False)
+
+    partial |= len(page["text"]) > max_chars
+    page["text"] = page["text"][:max_chars]
+    return ExtractionResult(page["text"], [page], partial)
 
 
 def extract_text(
     spec: FileSpec,
     data: bytes,
     max_chars: int = MAX_EXTRACTED_TEXT_CHARS,
-    max_ocr_pages: Optional[int] = _MAX_INLINE_OCR_PAGES,
+    max_ocr_pages: int | None = _MAX_INLINE_OCR_PAGES,
 ) -> str | None:
-    """Extract searchable text, falling back to OCR for scanned pages and images.
-
-    A PDF with a real text layer is read straight out of it; one without (a
-    scanned handout) is rendered page-by-page and OCR'd, and images always go
-    through OCR. Office documents are still skipped.
-
-    OCR output is only kept when Tesseract read it confidently — handwriting
-    yields plausible-looking nonsense that would pollute the search index, so
-    low-confidence pages are dropped rather than stored.
-
-    ``max_ocr_pages`` bounds how long a request can be held hostage by OCR: a
-    PDF with more pages than that is left for the offline backfill, which calls
-    this with None to lift the limit. Images are a single page and ignore it.
-
-    OCR is best-effort: a missing Tesseract binary, an uninstalled Pillow, or a
-    render failure logs a warning and degrades to the pre-OCR result — ``""``
-    for a scanned PDF, ``None`` for an image, so a later run can retry the
-    image once the binary is in place. The character cap keeps unusually large
-    documents from bloating a database row.
-    """
-    if spec.kind == "text":
-        text = data.decode("utf-8")
-    elif spec.kind == "pdf":
-        import fitz
-        with fitz.open(stream=data, filetype="pdf") as document:
-            text = "\n".join(page.get_text("text") for page in document)
-            if len(text.strip()) < _MIN_PDF_TEXT_LAYER_CHARS:
-                if max_ocr_pages is not None and document.page_count > max_ocr_pages:
-                    print(
-                        f"Note: skipping inline OCR for a {document.page_count}-page .{spec.ext} "
-                        f"(limit {max_ocr_pages}); the backfill job will index it"
-                    )
-                else:
-                    try:
-                        text = _ocr_pdf(document, spec, max_chars) or text
-                    except Exception as error:
-                        print(f"Warning: OCR failed for .{spec.ext}: {error}")
-    elif spec.kind == "image":
-        try:
-            text = _ocr_image(data, spec)
-        except Exception as error:
-            print(f"Warning: OCR failed for .{spec.ext}: {error}")
-            return None
-        if text is None:
-            return None
-    else:
-        return None
-
-    if text is None:
-        return None
-
-    # PostgreSQL text/varchar columns reject NUL bytes (0x00).
-    text = text.replace("\x00", "")
-
-    return text[:max_chars]
+    """Return flat searchable text for callers that do not need provenance."""
+    return extract_document(spec, data, max_chars, max_ocr_pages).content_text

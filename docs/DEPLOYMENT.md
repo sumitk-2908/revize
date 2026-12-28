@@ -48,6 +48,65 @@ CI runs frontend lint, type checks and build, plus backend compilation and pytes
 3. After cutover remove `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL_FAST`, `LLM_MODEL_STRONG` and `LLM_MAX_INPUT_CHARS` from the deployment. The application ignores these settings.
 4. To roll back generation, disable fallback and unset the Groq key. Redeploy and verify manual drafts and published reads.
 
+## Staging access
+
+The Render backend and the Vercel project `revize-staging` track `staging`.
+Keep Vercel Authentication set to **All Deployments** so the main staging domain
+also requires sign-in. Test the main domain and a direct deployment URL in a
+signed-out browser. Both should redirect to Vercel before the app loads.
+This gate covers the frontend only. Render, Supabase and public R2 object URLs
+remain independently reachable. Use synthetic files only.
+
+The staging-only trigger `revize_staging_registration_closed`
+on `auth.users` blocks every new account, including admin provisioning and first
+OAuth sign-in. Existing accounts can sign in. The app's signup form can still
+show a database error. This guard is intentionally outside shared migrations.
+After verifying protection and deciding to reopen registration, remove the trigger
+from `auth.users` and then drop `public.revize_staging_registration_closed()`
+on the staging project only.
+
+The PDF viewer fetches R2 objects directly from the browser. On the staging
+bucket, preserve existing CORS rules and allow the exact staging origin
+`https://revize-staging.vercel.app` for GET and HEAD, including Range requests.
+Verify the response includes the matching `Access-Control-Allow-Origin` header.
+In a signed-in browser open Data Structures, Module 1, Queue Operations. Check
+that the viewer reports three pages, page 2 is blank and page 3 has the worked
+example. A successful server-side download alone does not test browser access.
+
+## Document index
+
+Apply `20261228000000_document_index.sql` before deploying the upload handlers.
+Existing unversioned chunks lose search eligibility until rebuilt. The active
+generation shares `documents.ai_revision` with chat history. Offsets are zero-based
+Unicode character ranges with exclusive ends within the extracted page or flat
+text. A null page number means the source has no verified page.
+
+Run from `backend` with the matching Supabase and R2 service environment. Check
+the target first. Start with five synthetic files, using `--document-id` for each
+if the database contains other material.
+
+```sh
+python -m scripts.backfill_document_text --limit 5 --dry-run
+python -m scripts.backfill_document_text --limit 5
+python -m scripts.backfill_document_chunks --limit 5 --lexical-only --dry-run
+python -m scripts.backfill_document_chunks --limit 5 --lexical-only
+```
+
+Schedule the text job for missing provenance and deferred OCR with Tesseract
+installed. Advance with `--after-id` past unsupported files. Use `--include-partial`
+for a targeted retry. Schedule the chunk job repeatedly without a cursor for
+normal operation. It uses the worker-only `INDEX_DATABASE_URL` Postgres connection
+and makes no provider calls. Inspect failed counts and exit codes. Leases expire
+after five minutes. After three attempts, investigate the cause and run
+`--resume --document-id ID`. For a manual sweep, `--cursor ID` excludes that ID.
+Use `--force` to rebuild unchanged material while retaining the active index.
+
+Keep retired generations until the citation retention period is approved.
+Preview cleanup with `--gc-after-days DAYS --dry-run` and run without
+`--dry-run` only after that period. Cleanup cascades to retired chunks.
+To pause indexing, stop the scheduled commands. Leave the migration in place
+so approval and revision checks continue to invalidate stale evidence.
+
 ## Related documentation
 
 - [Environment variables](ENV_VARS.md)

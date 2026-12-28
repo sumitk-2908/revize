@@ -9,6 +9,7 @@ pydantic-settings>=2.0.0
 
 # Authentication & Security
 supabase>=2.0.0
+psycopg[binary]>=3.2
 python-jose[cryptography]>=3.3.0
 python-dotenv>=1.0.0
 httpx>=0.24.0

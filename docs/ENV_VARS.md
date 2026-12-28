@@ -23,6 +23,7 @@ Do not commit `.env`, `.env.*`, `*.env`, service-role keys, private signing keys
 | --- | --- | --- |
 | `SUPABASE_URL` | Yes | Supabase project URL used by FastAPI, auth validation, and database client |
 | `SUPABASE_KEY` | Yes | Server-side Supabase key used by FastAPI; use an appropriately protected server key |
+| `INDEX_DATABASE_URL` | Index worker only | Postgres DSN for the same database with document row locking and generation/chunk write access. Keep it out of browser and web service environments. |
 | `DATABASE_URL` | Yes by settings model | Database connection setting required by `Settings`, even though current runtime database calls use the Supabase client |
 | `SECRET_KEY` | Yes by settings model | Application secret required by backend settings; generate a strong private value |
 | `APP_NAME` | Optional | FastAPI application name; defaults to `Academic Portal API` |

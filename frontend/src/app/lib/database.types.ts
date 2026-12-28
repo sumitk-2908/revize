@@ -608,10 +608,14 @@ export type Database = {
           created_at: string
           document_id: number
           embedding_model: string | null
+          generation_id: string | null
           heading: string | null
           id: string
+          low_confidence: boolean
           page_number: number | null
+          source_end: number | null
           source_revision: string | null
+          source_start: number | null
           token_estimate: number
           tsv: unknown
         }
@@ -622,10 +626,14 @@ export type Database = {
           created_at?: string
           document_id: number
           embedding_model?: string | null
+          generation_id?: string | null
           heading?: string | null
           id?: string
+          low_confidence?: boolean
           page_number?: number | null
+          source_end?: number | null
           source_revision?: string | null
+          source_start?: number | null
           token_estimate?: number
           tsv?: never
         }
@@ -635,10 +643,14 @@ export type Database = {
           created_at?: string
           document_id?: number
           embedding_model?: string | null
+          generation_id?: string | null
           heading?: string | null
           id?: string
+          low_confidence?: boolean
           page_number?: number | null
+          source_end?: number | null
           source_revision?: string | null
+          source_start?: number | null
           token_estimate?: number
           tsv?: never
         }
@@ -656,6 +668,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "weekly_trending_documents"
             referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "document_chunks_document_id_generation_id_fkey"
+            columns: ["document_id", "generation_id"]
+            isOneToOne: false
+            referencedRelation: "document_generations"
+            referencedColumns: ["document_id", "id"]
           },
         ]
       }
@@ -810,6 +829,67 @@ export type Database = {
           },
         ]
       }
+      document_generations: {
+        Row: {
+          attempts: number
+          available_at: string
+          chunker_version: number
+          coverage: string | null
+          document_id: number
+          embedding_profile: string | null
+          extraction_version: number
+          id: string
+          lease: string | null
+          retired_at: string | null
+          source_revision: string
+          state: string
+        }
+        ComputedFields: never
+        Insert: {
+          attempts?: number
+          available_at?: string
+          chunker_version: number
+          coverage?: string | null
+          document_id: number
+          embedding_profile?: string | null
+          extraction_version: number
+          id?: string
+          lease?: string | null
+          retired_at?: string | null
+          source_revision: string
+          state?: string
+        }
+        Update: {
+          attempts?: number
+          available_at?: string
+          chunker_version?: number
+          coverage?: string | null
+          document_id?: number
+          embedding_profile?: string | null
+          extraction_version?: number
+          id?: string
+          lease?: string | null
+          retired_at?: string | null
+          source_revision?: string
+          state?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "document_generations_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "document_generations_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: false
+            referencedRelation: "weekly_trending_documents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       document_ratings: {
         Row: {
           created_at: string | null
@@ -857,6 +937,8 @@ export type Database = {
           content_text: string | null
           content_tsv: unknown
           created_at: string | null
+          extraction_pages: Json | null
+          extraction_partial: boolean
           file_sha256: string | null
           file_size: number | null
           file_url: string
@@ -884,6 +966,8 @@ export type Database = {
           content_text?: string | null
           content_tsv?: never
           created_at?: string | null
+          extraction_pages?: Json | null
+          extraction_partial?: boolean
           file_sha256?: string | null
           file_size?: number | null
           file_url: string
@@ -910,6 +994,8 @@ export type Database = {
           content_text?: string | null
           content_tsv?: never
           created_at?: string | null
+          extraction_pages?: Json | null
+          extraction_partial?: boolean
           file_sha256?: string | null
           file_size?: number | null
           file_url?: string
@@ -1636,6 +1722,10 @@ export type Database = {
         }
       }
       purge_stale_ai_sessions: { Args: { p_before: string }; Returns: number }
+      search_index: {
+        Args: { p_document_id: number; p_overview: boolean; p_query: string }
+        Returns: Json
+      }
       toggle_upvote: {
         Args: { p_document_id: number; p_user_id: string }
         Returns: boolean

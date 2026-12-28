@@ -11,10 +11,11 @@ from app.auth import verify_admin, verify_token, assert_aal2
 from app.storage import upload_to_r2, delete_from_r2, key_from_public_url, document_storage_key
 from app.config import settings
 from app.file_types import (
+    ExtractionResult,
     FileSpec,
     MAX_ANY_FILE_BYTES,
     allowed_extensions_label,
-    extract_text,
+    extract_document,
     spec_for_filename,
     thumbnail_key_for,
     verify_magic_bytes,
@@ -160,12 +161,14 @@ async def build_preview(spec: FileSpec, file_bytes: bytes) -> tuple[Optional[int
 class StoredUpload:
     """Result of validating one uploaded file and pushing it to R2."""
 
-    def __init__(self, file_url, thumbnail_url, file_size_mb, page_count, content_text, file_sha256, r2_keys):
+    def __init__(self, file_url, thumbnail_url, file_size_mb, page_count, extraction, file_sha256, r2_keys):
         self.file_url = file_url
         self.thumbnail_url = thumbnail_url
         self.file_size_mb = file_size_mb
         self.page_count = page_count
-        self.content_text = content_text
+        self.content_text = extraction.content_text
+        self.extraction_pages = extraction.pages
+        self.extraction_partial = extraction.partial
         self.file_sha256 = file_sha256
         self.r2_keys = r2_keys
 
@@ -227,14 +230,17 @@ async def validate_and_store_upload(
 
     file_size_mb = round(len(file_bytes) / (1024 * 1024), 2)
     try:
-        content_text = await asyncio.to_thread(extract_text, spec, file_bytes)
+        extraction = await asyncio.to_thread(extract_document, spec, file_bytes)
     except Exception as e:
-        print(f"Warning: searchable text extraction failed for .{spec.ext}: {e}")
-        content_text = None
+        print(f"Warning: searchable text extraction failed for .{spec.ext} ({type(e).__name__})")
+        extraction = ExtractionResult(None, None, True)
 
     page_count, thumbnail_bytes = await build_preview(spec, file_bytes)
 
-    safe_filename = document_storage_key(title, subject, module_id, file.filename)
+    storage_dir, filename = document_storage_key(title, subject, module_id, file.filename).rsplit("/", 1)
+    # Stage each upload independently so replacing a file cannot overwrite the
+    # object still referenced by the committed document row.
+    safe_filename = f"{storage_dir}/{uuid.uuid4().hex}/{filename}"
     safe_thumb_key = thumbnail_key_for(safe_filename)
 
     public_url = await upload_to_r2(safe_filename, file_bytes, spec.content_type)
@@ -249,7 +255,7 @@ async def validate_and_store_upload(
             # Thumbnail failure is non-fatal — continue without it.
             print(f"Warning: Thumbnail upload failed: {e}")
 
-    return StoredUpload(public_url, thumbnail_url, file_size_mb, page_count, content_text, file_sha256, r2_keys)
+    return StoredUpload(public_url, thumbnail_url, file_size_mb, page_count, extraction, file_sha256, r2_keys)
 
 
 def _r2_keys_for_doc(doc: dict) -> list[str]:
@@ -391,6 +397,8 @@ async def upload_document(
             "thumbnail_url": stored.thumbnail_url,
             "status": secure_status,
             "content_text": stored.content_text,
+            "extraction_pages": stored.extraction_pages,
+            "extraction_partial": stored.extraction_partial,
             "file_sha256": stored.file_sha256,
             "fulfils_request_id": secure_request_id,
         }
@@ -836,6 +844,7 @@ async def resubmit_document(
         }
 
         old_r2_keys: list[str] = []
+        stored = None
 
         # --- Handle optional file replacement ---
         if file and file.filename:
@@ -848,6 +857,8 @@ async def resubmit_document(
             # PDF with a .docx cannot leave a stale page-1 preview behind.
             update_payload["thumbnail_url"] = stored.thumbnail_url
             update_payload["content_text"] = stored.content_text
+            update_payload["extraction_pages"] = stored.extraction_pages
+            update_payload["extraction_partial"] = stored.extraction_partial
             update_payload["file_sha256"] = stored.file_sha256
 
             # Queue the old R2 objects for deletion after the DB update succeeds.
@@ -858,10 +869,17 @@ async def resubmit_document(
             supabase.table("documents")
             .update(update_payload)
             .eq("id", document_id)
+            .eq("status", "rejected")
+            .eq("ai_revision", existing_doc["ai_revision"])
             .execute()
         )
         if not db_response.data:
-            raise Exception("Database update failed.")
+            if stored:
+                try:
+                    await delete_from_r2(stored.r2_keys)
+                except Exception as cleanup_error:  # noqa: BLE001 - retain the resubmission conflict
+                    print(f"Warning: resubmission cleanup failed ({type(cleanup_error).__name__})")
+            raise HTTPException(status_code=409, detail="The document changed during resubmission.")
 
         # --- Notify uploader ---
         try:
@@ -878,7 +896,10 @@ async def resubmit_document(
 
         # --- Clean up old R2 files (best-effort, non-fatal) ---
         if old_r2_keys:
-            await delete_from_r2(old_r2_keys)
+            try:
+                await delete_from_r2(old_r2_keys)
+            except Exception as cleanup_error:  # noqa: BLE001 - replacement already committed
+                print(f"Warning: replacement cleanup failed ({type(cleanup_error).__name__})")
 
         return {"message": "Document resubmitted successfully", "document": db_response.data[0]}
 
