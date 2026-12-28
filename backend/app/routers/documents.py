@@ -605,6 +605,9 @@ async def search_documents(
 # Update status (approve / reject)
 # ---------------------------------------------------------------------------
 
+_AUDIT_ACTION = {"approved": "approve", "rejected": "reject", "pending": "return_to_pending"}
+
+
 class StatusUpdatePayload(BaseModel):
     status: str
     reason: Optional[str] = None
@@ -619,7 +622,7 @@ async def update_document_status(
     admin_user: dict = Depends(verify_admin),
 ):
     """Approve or reject a pending document without touching its authorship."""
-    if payload.status not in ["approved", "rejected", "pending"]:
+    if payload.status not in _AUDIT_ACTION:
         raise HTTPException(status_code=400, detail="Invalid status value.")
 
     try:
@@ -669,7 +672,7 @@ async def update_document_status(
         # Log the status update
         audit_payload = {
             "admin_id": admin_user.get("id"),
-            "action": payload.status,
+            "action": _AUDIT_ACTION[payload.status],
             "target_id": document_id
         }
         if payload.status == "rejected" and payload.reason:
@@ -703,7 +706,7 @@ async def bulk_update_document_status(
     admin_user: dict = Depends(verify_admin),
 ):
     """Approve or reject multiple pending documents in bulk (Max 10)."""
-    if payload.status not in ["approved", "rejected", "pending"]:
+    if payload.status not in _AUDIT_ACTION:
         raise HTTPException(status_code=400, detail="Invalid status value.")
     
     if len(payload.document_ids) > 10:
@@ -766,7 +769,7 @@ async def bulk_update_document_status(
             
             audit_payload = {
                 "admin_id": admin_user.get("id"),
-                "action": payload.status,
+                "action": _AUDIT_ACTION[payload.status],
                 "target_id": doc_id
             }
             if payload.status == "rejected" and payload.reason:

@@ -94,6 +94,31 @@ def clear_overrides():
     yield
     app.dependency_overrides.clear()
 
+
+@pytest.mark.parametrize("bulk", [False, True])
+@pytest.mark.parametrize("status,action", [
+    ("approved", "approve"),
+    ("rejected", "reject"),
+    ("pending", "return_to_pending"),
+])
+def test_moderation_uses_audit_actions(test_client, bulk, status, action):
+    app.dependency_overrides[verify_admin] = lambda: {"id": "moderator"}
+    docs, audit = MagicMock(), MagicMock()
+    lookup = docs.select.return_value
+    query = lookup.in_ if bulk else lookup.eq
+    query.return_value.execute.return_value.data = [{"id": 42, "title": "Example"}]
+    body = {"status": status}
+    if bulk:
+        body["document_ids"] = [42]
+    endpoint = "bulk-status" if bulk else "42/status"
+    with patch("app.routers.documents.supabase") as db:
+        db.table.side_effect = {"documents": docs, "admin_audit_log": audit}.__getitem__
+        response = test_client.patch(f"/api/v1/documents/{endpoint}", json=body)
+    assert response.status_code == 200
+    assert docs.update.call_args.args[0]["status"] == status
+    entry = {"admin_id": "moderator", "target_id": 42, "action": action}
+    audit.insert.assert_called_once_with([entry] if bulk else entry)
+
 def test_pdf_text_extraction_is_bounded_for_database_search_index():
     document = fitz.open()
     page = document.new_page()
