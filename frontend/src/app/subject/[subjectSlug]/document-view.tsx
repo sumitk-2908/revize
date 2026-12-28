@@ -182,7 +182,7 @@ export default async function DocumentView({
       <Breadcrumb />
       <div className="min-w-0 space-y-6">
         <PDFViewerWrapper documentMeta={documentMeta} />
-        <AiStudyTools documentId={documentMeta.id} summary={summary} />
+        <AiStudyTools key={documentMeta.id} documentId={documentMeta.id} summary={summary} />
         <CommentSection documentId={documentMeta.id} />
       </div>
     </div>

@@ -67,37 +67,55 @@ export type Database = {
       ai_chat_messages: {
         Row: {
           citations: NonNullable<Json>
+          cited: NonNullable<Json>
           content: string
           created_at: string
           id: string
           latency_ms: number | null
           model: string | null
           role: string
+          seq: number
           session_id: string
+          sources: NonNullable<Json>
+          state: string
           total_tokens: number | null
+          turn_id: string
+          unsupported: boolean
         }
         ComputedFields: never
         Insert: {
           citations?: NonNullable<Json>
+          cited?: NonNullable<Json>
           content: string
           created_at?: string
           id?: string
           latency_ms?: number | null
           model?: string | null
           role: string
+          seq?: number
           session_id: string
+          sources?: NonNullable<Json>
+          state?: string
           total_tokens?: number | null
+          turn_id?: string
+          unsupported?: boolean
         }
         Update: {
           citations?: NonNullable<Json>
+          cited?: NonNullable<Json>
           content?: string
           created_at?: string
           id?: string
           latency_ms?: number | null
           model?: string | null
           role?: string
+          seq?: number
           session_id?: string
+          sources?: NonNullable<Json>
+          state?: string
           total_tokens?: number | null
+          turn_id?: string
+          unsupported?: boolean
         }
         Relationships: [
           {
@@ -1530,6 +1548,7 @@ export type Database = {
       }
     }
     Functions: {
+      ai_chat: { Args: { p_data: Json; p_op: string }; Returns: Json }
       ai_transition: { Args: { p_data: Json; p_op: string }; Returns: Json }
       append_ai_chat_message: {
         Args: {
@@ -1546,14 +1565,20 @@ export type Database = {
         }
         Returns: {
           citations: NonNullable<Json>
+          cited: NonNullable<Json>
           content: string
           created_at: string
           id: string
           latency_ms: number | null
           model: string | null
           role: string
+          seq: number
           session_id: string
+          sources: NonNullable<Json>
+          state: string
           total_tokens: number | null
+          turn_id: string
+          unsupported: boolean
         }[]
         SetofOptions: {
           from: "*"
@@ -1641,14 +1666,20 @@ export type Database = {
         Args: { p_document_id: number; p_session_id: string; p_user_id: string }
         Returns: {
           citations: NonNullable<Json>
+          cited: NonNullable<Json>
           content: string
           created_at: string
           id: string
           latency_ms: number | null
           model: string | null
           role: string
+          seq: number
           session_id: string
+          sources: NonNullable<Json>
+          state: string
           total_tokens: number | null
+          turn_id: string
+          unsupported: boolean
         }[]
         SetofOptions: {
           from: "*"
@@ -1720,6 +1751,10 @@ export type Database = {
           isOneToOne: true
           isSetofReturn: false
         }
+      }
+      purge_inactive_ai_chats: {
+        Args: Record<PropertyKey, never>
+        Returns: number
       }
       purge_stale_ai_sessions: { Args: { p_before: string }; Returns: number }
       search_index: {

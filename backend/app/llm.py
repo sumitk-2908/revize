@@ -6,7 +6,7 @@ import math
 import re
 import time
 from collections.abc import AsyncIterator, Callable
-from contextlib import asynccontextmanager
+from contextlib import aclosing, asynccontextmanager
 from dataclasses import dataclass, field
 from email.utils import parsedate_to_datetime
 from typing import Any, Generic, Literal, TypeVar
@@ -500,7 +500,7 @@ def _strict_schema(model_cls: type[BaseModel]) -> dict[str, Any]:
 class StreamEvent:
     """One event yielded by `stream_chat_completion`."""
 
-    type: Literal["token", "done", "error"]
+    type: Literal["opened", "token", "done", "error"]
     text: str = ""
     provider: str = ""
     model: str = ""
@@ -514,6 +514,36 @@ class StreamEvent:
     source_count: int = 0
 
 
+def chat_configured() -> bool:
+    return bool(_targets("rag_chat"))
+
+
+@dataclass(frozen=True)
+class PreparedChat:
+    target: _Target
+    body: dict = field(repr=False)
+    source_count: int
+    tokens: int
+
+
+def prepare_chat(messages, passages, max_tokens=budget.CHAT_OUTPUT) -> PreparedChat | LLMFailure:
+    targets = _targets("rag_chat")
+    if not targets:
+        return LLMFailure("unconfigured")
+    if max_tokens < 1:
+        return LLMFailure("invalid_input")
+    target = targets[0]
+    if failure := _cooling(target):
+        return failure
+    body = target.body(messages, min(max_tokens, budget.CHAT_OUTPUT))
+    body["stream"] = True
+    try:
+        count = budget.fit_chat(body, passages)
+    except ValueError:
+        return LLMFailure("budget")
+    return PreparedChat(target, body, count, budget.estimate(body) + body["max_completion_tokens"])
+
+
 async def stream_chat_completion(
     messages: list[dict[str, str]],
     *,
@@ -521,24 +551,20 @@ async def stream_chat_completion(
     max_tokens: int = 800,
 ) -> AsyncIterator[StreamEvent]:
     """Stream only answer deltas. Callers supply ranked, unnumbered passages."""
-    targets = _targets("rag_chat")
-    if not targets:
-        yield StreamEvent("error", error="unconfigured", failure=LLMFailure("unconfigured"))
+    prepared = prepare_chat(messages, passages or [], max_tokens)
+    if isinstance(prepared, LLMFailure):
+        yield StreamEvent("error", error=prepared.code, failure=prepared)
         return
-    if max_tokens < 1:
-        yield StreamEvent("error", error="invalid_input", failure=LLMFailure("invalid_input"))
-        return
-    target = targets[0]
-    if failure := _cooling(target):
-        yield StreamEvent("error", error=failure.code, failure=failure)
-        return
-    body = target.body(messages, min(max_tokens, budget.CHAT_OUTPUT))
-    body["stream"] = True
-    try:
-        count = budget.fit_chat(body, passages or [])
-    except ValueError:
-        yield StreamEvent("error", error="budget", failure=LLMFailure("budget"))
-        return
+    async with aclosing(stream_prepared_chat(prepared)) as events:
+        async for event in events:
+            if event.type != "opened":
+                yield event
+
+
+async def stream_prepared_chat(
+    prepared: PreparedChat,
+) -> AsyncIterator[StreamEvent]:
+    target, body, count = prepared.target, prepared.body, prepared.source_count
     meta = {"provider": target.label, "model": target.model, "source_count": count}
     attempt = _Attempt(target)
     emitted = stopped = done = False
@@ -552,14 +578,14 @@ async def stream_chat_completion(
         json=body,
         timeout=_STREAM_TIMEOUT,
     )
-    async with attempt.record(
-        "rag_chat", budget.estimate(body) + body["max_completion_tokens"]
-    ) as action:
+    async with attempt.record("rag_chat", prepared.tokens) as action:
         async with asyncio.timeout_at(deadline):
             response = await _http().send(request, stream=True)
         try:
             attempt.failure = _http_failure(response)
             if not attempt.failure:
+                # Preflight ends at upstream headers. Never wait for an answer token here.
+                yield StreamEvent("opened", **meta)
                 lines = response.aiter_lines()
                 while True:
                     async with asyncio.timeout_at(deadline):
@@ -573,17 +599,22 @@ async def stream_chat_completion(
                         done = True
                         break
                     chunk = json.loads(payload)
-                    if "error" in chunk:
+                    if not isinstance(chunk, dict) or "error" in chunk:
                         raise ValueError("Stream error")
                     attempt.usage.update(_usage(chunk))
                     choices = chunk.get("choices")
-                    if not choices:
+                    if choices in (None, []) and _usage(chunk):
                         continue
+                    if not isinstance(choices, list) or len(choices) != 1:
+                        raise ValueError("Invalid stream frame")
                     choice = choices[0]
-                    text = (choice.get("delta") or {}).get("content")
+                    delta = choice.get("delta", {})
+                    if not isinstance(delta, dict) or stopped:
+                        raise ValueError("Invalid stream delta")
+                    text = delta.get("content")
+                    if text is not None and not isinstance(text, str):
+                        raise ValueError("Invalid content")
                     if text:
-                        if stopped or not isinstance(text, str):
-                            raise ValueError("Invalid delta")
                         if not emitted:
                             action.first_token()
                             emitted = True

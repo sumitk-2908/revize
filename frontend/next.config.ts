@@ -12,6 +12,16 @@ const withPWA = withPWAInit({
   disable: process.env.NODE_ENV === "development",
   // register and skipWaiting are handled automatically by this package!
   cacheOnFrontEndNav: true, 
+  extendDefaultRuntimeCaching: true,
+  workboxOptions: {
+    runtimeCaching: [
+      {
+        // Apply before the default same-origin API and cross-origin GET caches.
+        urlPattern: ({ url }) => url.pathname.includes("/api/v1/ai/"),
+        handler: "NetworkOnly",
+      },
+    ],
+  },
   // Add explicit fallback routing for offline support
   fallbacks: {
     document: "/~offline",

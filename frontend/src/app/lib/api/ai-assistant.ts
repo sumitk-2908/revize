@@ -1,0 +1,214 @@
+import { z } from "zod";
+import { API_URL, getApiSession } from "./core";
+
+const chatSource = z.object({
+  n: z.number().int().positive(),
+  page: z.number().int().nullable(),
+  excerpt: z.string(),
+  mode: z.string(),
+});
+
+const chatEvent = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("sources"), session_id: z.string(), turn_id: z.string(), sources: z.array(chatSource) }),
+  z.object({ type: z.literal("token"), text: z.string() }),
+  z.object({
+    type: z.literal("done"), turn_id: z.string(), message_id: z.string(),
+    cited: z.array(z.number().int().positive()), remaining: z.number(), unsupported: z.boolean(),
+  }),
+  z.object({ type: z.literal("error"), code: z.string(), turn_id: z.string() }),
+]);
+
+export type ChatSource = z.infer<typeof chatSource>;
+export type ChatEvent = z.infer<typeof chatEvent>;
+
+export type ChatSession = { id: string; title: string; updated_at: string };
+
+export type ChatMessage = {
+  id: string;
+  turn_id: string;
+  role: "user" | "assistant";
+  content: string;
+  state: "pending" | "completed" | "interrupted" | "failed";
+  sources: ChatSource[];
+  cited: number[];
+  unsupported: boolean;
+};
+
+export type ChatPage<T> = { items: T[]; next_cursor: string | null };
+
+export type AiQuota = { remaining: number; limit: number; used: number; reserved: number; reset_at: string };
+
+export type ChatRequest = { request_id: string; message: string; session_id?: string };
+
+export class AiAssistantError extends Error {
+  constructor(public readonly code: string, public readonly status?: number) {
+    super(code);
+    this.name = "AiAssistantError";
+  }
+}
+
+const API_ROOT = `${API_URL?.replace(/\/+$/, "") ?? ""}/api/v1/ai`;
+
+const HTTP_ERROR_CODES: Record<number, string> = {
+  401: "unauthorized",
+  403: "forbidden",
+  404: "not_found",
+  409: "conflict",
+  422: "invalid_request",
+  429: "quota_exceeded",
+  503: "unavailable",
+};
+
+async function requireSuccess(response: Response, signal: AbortSignal) {
+  if (response.ok) return response;
+
+  const payload = await response.json().catch(() => undefined);
+  signal.throwIfAborted();
+  const code = payload?.detail?.code ?? payload?.code;
+  throw new AiAssistantError(
+    typeof code === "string" && /^[a-z][a-z0-9_]{0,63}$/.test(code)
+      ? code
+      : HTTP_ERROR_CODES[response.status] ?? "request_failed",
+    response.status,
+  );
+}
+
+async function sendRequest(
+  path: string,
+  signal: AbortSignal,
+  options: { isPublic?: boolean; method?: "GET" | "DELETE" | "POST"; chat?: ChatRequest } = {},
+) {
+  signal.throwIfAborted();
+  const session = options.isPublic ? null : await getApiSession();
+  signal.throwIfAborted();
+  if (!options.isPublic && !session?.access_token) throw new AiAssistantError("unauthorized", 401);
+
+  const body = options.chat && JSON.stringify(options.chat);
+  const send = (token?: string) => fetch(`${API_ROOT}${path}`, {
+    method: options.method ?? "GET",
+    body,
+    headers: {
+      Accept: options.chat ? "text/event-stream" : "application/json",
+      ...(body && { "Content-Type": "application/json" }),
+      ...(token && { Authorization: `Bearer ${token}` }),
+    },
+    cache: "no-store",
+    credentials: "omit",
+    redirect: "error",
+    signal,
+  });
+
+  const response = await send(session?.access_token);
+  if (response.status !== 401 || !options.chat || !session) {
+    return requireSuccess(response, signal);
+  }
+
+  // A pre-stream 401 is the only automatic retry. Keep the exact request body
+  // and ensure a session change cannot send the old account's question.
+  await response.body?.cancel();
+  signal.throwIfAborted();
+  const refreshed = await getApiSession({ forceRefresh: true, userId: session.user.id });
+  signal.throwIfAborted();
+  if (!refreshed?.access_token) throw new AiAssistantError("unauthorized", 401);
+  return requireSuccess(await send(refreshed.access_token), signal);
+}
+
+function cursorQuery(cursor: string | null) {
+  return cursor === null ? "" : `?${new URLSearchParams({ cursor })}`;
+}
+
+export async function getAiStatus(signal: AbortSignal): Promise<{ chat: boolean }> {
+  return (await sendRequest("/status", signal, { isPublic: true })).json();
+}
+
+export async function getAiQuota(signal: AbortSignal): Promise<AiQuota> {
+  return (await sendRequest("/quota", signal)).json();
+}
+
+export async function listChatSessions(documentId: number, cursor: string | null, signal: AbortSignal): Promise<ChatPage<ChatSession>> {
+  return (await sendRequest(`/documents/${documentId}/chat/sessions${cursorQuery(cursor)}`, signal)).json();
+}
+
+export async function listChatMessages(sessionId: string, cursor: string | null, signal: AbortSignal): Promise<ChatPage<ChatMessage>> {
+  return (await sendRequest(`/chat/sessions/${encodeURIComponent(sessionId)}/messages${cursorQuery(cursor)}`, signal)).json();
+}
+
+export async function deleteChatSession(sessionId: string, signal: AbortSignal): Promise<void> {
+  await sendRequest(`/chat/sessions/${encodeURIComponent(sessionId)}`, signal, { method: "DELETE" });
+}
+
+const CHAT_EVENT_NAMES = new Set(["sources", "token", "done", "error"]);
+
+function parseChatEvent(type: string, data: string[]): ChatEvent {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(data.join("\n"));
+  } catch {
+    throw new AiAssistantError("invalid_stream");
+  }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new AiAssistantError("invalid_stream");
+  }
+  const event = chatEvent.safeParse({ ...payload, type });
+  if (!event.success) throw new AiAssistantError("invalid_stream");
+  return event.data;
+}
+
+export async function streamChat(
+  documentId: number,
+  chat: ChatRequest,
+  onEvent: (event: ChatEvent) => void,
+  signal: AbortSignal,
+): Promise<void> {
+  const response = await sendRequest(`/documents/${documentId}/chat/stream`, signal, { method: "POST", chat });
+  const contentType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  if (!response.body || contentType !== "text/event-stream") {
+    await response.body?.cancel();
+    throw new AiAssistantError("invalid_stream");
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let eventType = "";
+  let data: string[] = [];
+
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      buffer += decoder.decode(value, { stream: !done });
+
+      let offset = 0;
+      const lineEnding = /\r\n|[\r\n]/g;
+      for (const ending of buffer.matchAll(lineEnding)) {
+        const end = ending.index;
+        // A CR at the end of a chunk can be the first half of a CRLF.
+        if (!done && ending[0] === "\r" && end === buffer.length - 1) break;
+        const line = buffer.slice(offset, end);
+        offset = end + ending[0].length;
+
+        if (line === "") {
+          if (data.length && CHAT_EVENT_NAMES.has(eventType)) {
+            const event = parseChatEvent(eventType, data);
+            onEvent(event);
+            signal.throwIfAborted();
+            if (event.type === "done" || event.type === "error") return;
+          }
+          eventType = "";
+          data = [];
+        } else if (line === "event" || line.startsWith("event:")) {
+          eventType = line.slice(6).replace(/^ /, "");
+        } else if (line === "data" || line.startsWith("data:")) {
+          data.push(line.slice(5).replace(/^ /, ""));
+        }
+      }
+
+      buffer = buffer.slice(offset);
+      if (done) throw new AiAssistantError("stream_interrupted");
+    }
+  } finally {
+    void reader.cancel().catch(() => {});
+    reader.releaseLock();
+  }
+}

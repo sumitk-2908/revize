@@ -41,43 +41,45 @@ export default function StudyPanelShell({
     const activeIndex = Math.max(0, tabs.findIndex((tab) => tab.value === value));
 
     return (
-        <Tabs.Root value={value} onValueChange={onValueChange} className="w-full">
+        <Tabs.Root value={value} onValueChange={onValueChange} className="w-full min-w-0">
             {/*
               No `gap` between triggers: the indicator is positioned by
               `translateX(index * 100%)` of its own width, which is only exact
               while the columns tile the track edge to edge.
             */}
-            <Tabs.List
-                loop
-                aria-label="Study tools"
-                className="relative grid rounded-2xl border border-border bg-surface-hover p-1"
-                style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(0, 1fr))` }}
-            >
-                <span
-                    aria-hidden="true"
-                    className="motion-sidebar pointer-events-none absolute inset-y-1 left-1 rounded-xl border border-border bg-surface shadow-sm"
-                    style={{
-                        width: `calc((100% - 0.5rem) / ${tabs.length})`,
-                        transform: `translateX(${activeIndex * 100}%)`,
-                    }}
-                />
-                {tabs.map((tab) => {
-                    const Icon = tab.icon;
-                    return (
-                        <Tabs.Trigger
-                            key={tab.value}
-                            value={tab.value}
-                            className="motion-hover relative z-10 flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2.5 text-sm font-bold text-muted data-[state=active]:text-primary sm:flex-row sm:gap-2"
-                        >
-                            <Icon size={15} aria-hidden="true" className="shrink-0" />
-                            <span className="truncate">{tab.label}</span>
-                            {tab.meta && (
-                                <span className="text-xs font-semibold text-muted">{tab.meta}</span>
-                            )}
-                        </Tabs.Trigger>
-                    );
-                })}
-            </Tabs.List>
+            <div className="overflow-x-auto">
+                <Tabs.List
+                    loop
+                    aria-label="Study tools"
+                    className="relative grid min-w-max rounded-2xl border border-border bg-surface-hover p-1"
+                    style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(5rem, 1fr))` }}
+                >
+                    <span
+                        aria-hidden="true"
+                        className="motion-sidebar pointer-events-none absolute inset-y-1 left-1 rounded-xl border border-border bg-surface shadow-sm"
+                        style={{
+                            width: `calc((100% - 0.5rem) / ${tabs.length})`,
+                            transform: `translateX(${activeIndex * 100}%)`,
+                        }}
+                    />
+                    {tabs.map((tab) => {
+                        const Icon = tab.icon;
+                        return (
+                            <Tabs.Trigger
+                                key={tab.value}
+                                value={tab.value}
+                                className="motion-hover relative z-10 flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2.5 text-sm font-bold text-muted data-[state=active]:text-primary sm:flex-row sm:gap-2"
+                            >
+                                <Icon size={15} aria-hidden="true" className="shrink-0" />
+                                <span className="truncate">{tab.label}</span>
+                                {tab.meta && (
+                                    <span className="text-xs font-semibold text-muted">{tab.meta}</span>
+                                )}
+                            </Tabs.Trigger>
+                        );
+                    })}
+                </Tabs.List>
+            </div>
 
             {tabs.map((tab) => (
                 /*

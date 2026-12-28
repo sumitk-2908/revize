@@ -26,6 +26,11 @@ jobs:
       - name: Typecheck
         run: npm exec tsc -- --noEmit
         working-directory: ./frontend
+      - name: Exercise signed-in chat with synthetic accounts
+        working-directory: ./frontend
+        run: |
+          npx playwright install --with-deps chromium
+          npm run test:chat
       - name: Build
         run: npm run build
         working-directory: ./frontend

@@ -132,6 +132,18 @@ def _word_form(word: str) -> str:
     return word
 
 
+def excerpt_window(text: str, query: str, width: int) -> tuple[int, str]:
+    """Keep a query match in the excerpt even near the end of a long chunk."""
+    if len(text) <= width or _OVERVIEW.search(query.casefold()):
+        return 0, text[:width]
+    forms = {_word_form(term) for term in _terms(query)}
+    for word in _WORD.finditer(text):
+        if _word_form(word.group().casefold()) in forms:
+            start = min(len(text) - width, max(0, word.start() - width // 3))
+            return start, text[start : start + width]
+    return 0, text[:width]
+
+
 def _local_candidates(
     content: str, query_terms: list[str], overview: bool
 ) -> list[Chunk]:

@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Brain, FileText, LockKeyhole, Sparkles } from "lucide-react";
+import { BookOpen, Brain, FileText, LockKeyhole, MessageCircle, Sparkles } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/app/context/AuthContext";
 import { requestAuthPrompt } from "@/app/lib/auth-prompts";
+import { getAiStatus } from "@/app/lib/api/ai-assistant";
 import {
     fetchStudySets,
     studySetsKey,
@@ -19,11 +20,11 @@ import StudyPanelShell, { type StudyTabDef } from "./study/StudyPanelShell";
 import SummaryTab from "./study/SummaryTab";
 import FlashcardsTab from "./study/FlashcardsTab";
 import QuizTab from "./study/QuizTab";
+import DocumentAiChat from "./ai/DocumentAiChat";
 import { parseFlashcards, parseQuiz, payloadOf, type SummaryContent } from "./study/payload";
 
 /**
- * The document page's study panel: one Generate gesture, then a tabbed shell over
- * the summary, flashcards and quiz.
+ * The document page's study workspace for published materials and document chat.
  *
  * What a student generates is an artifact an admin already curated and published
  * — the button reveals it, it does not call a model. That is deliberate: the
@@ -38,6 +39,7 @@ import { parseFlashcards, parseQuiz, payloadOf, type SummaryContent } from "./st
  */
 
 type Kind = "summary" | StudyKind;
+type WorkspaceTab = Kind | "ask";
 
 const KIND_META: Record<Kind, { label: string; icon: typeof FileText }> = {
     summary: { label: "Summary", icon: FileText },
@@ -97,9 +99,21 @@ export default function AiStudyTools({
     const [stage, setStage] = useState<string | null>(null);
     const [sets, setSets] = useState<DocumentAiContent[]>([]);
     const [error, setError] = useState<string | null>(null);
-    const [tab, setTab] = useState<Kind>("summary");
+    const [tab, setTab] = useState<WorkspaceTab | null>(null);
+    const [chatEnabled, setChatEnabled] = useState(false);
+    const [askOpened, setAskOpened] = useState(false);
 
     const progress = useStudyProgress(documentId, signedIn && revealed);
+
+    useEffect(() => {
+        const controller = new AbortController();
+        void getAiStatus(controller.signal).then(({ chat }) => {
+            if (!controller.signal.aborted) setChatEnabled(chat);
+        }).catch(() => {
+            // Published study tools are available when the chat API is offline.
+        });
+        return () => controller.abort();
+    }, []);
 
     // Tickers are cleared on unmount. A stage promise left unsettled by that is
     // harmless: its `await` simply never resumes to touch state.
@@ -179,14 +193,24 @@ export default function AiStudyTools({
     // Signed out, the two study kinds cannot be probed, so they are offered and
     // their panels prompt for sign-in. Signed in, only what exists is offered.
     const probing = signedIn && availability.isLoading;
-    const offered: Kind[] = [];
-    if (summary) offered.push("summary");
-    if (!signedIn || availability.data?.flashcards) offered.push("flashcards");
-    if (!signedIn || availability.data?.quiz) offered.push("quiz");
+    const curatedKinds: Kind[] = [];
+    if (summary) curatedKinds.push("summary");
+    if (!signedIn || availability.data?.flashcards) curatedKinds.push("flashcards");
+    if (!signedIn || availability.data?.quiz) curatedKinds.push("quiz");
 
-    if (offered.length === 0 && !probing) return null;
+    if (curatedKinds.length === 0 && !chatEnabled && !probing) return null;
 
-    const tabs: StudyTabDef[] = offered.map((kind) => {
+    // With no public summary, signed-out students go straight to Ask and can
+    // still reach the sign-in prompts for the protected study sets.
+    const openAskDirectly = chatEnabled && !probing
+        && (curatedKinds.length === 0 || (!signedIn && !summary));
+    const fallbackTab = openAskDirectly ? "ask" : curatedKinds[0] ?? "ask";
+    const activeTab = tab === "ask"
+        ? (chatEnabled ? tab : fallbackTab)
+        : (tab && curatedKinds.includes(tab) ? tab : fallbackTab);
+    const shellVisible = revealed || askOpened || openAskDirectly;
+
+    const tabs: StudyTabDef[] = curatedKinds.map((kind) => {
         const { label, icon } = KIND_META[kind];
 
         if (kind === "summary") {
@@ -195,7 +219,7 @@ export default function AiStudyTools({
                 label,
                 icon,
                 meta: summary ? `${summary.keyPoints.length}` : undefined,
-                content: summary ? <SummaryTab summary={summary} /> : null,
+                content: summary ? <div hidden={!revealed}><SummaryTab summary={summary} /></div> : null,
             };
         }
 
@@ -208,7 +232,7 @@ export default function AiStudyTools({
                 meta: cards.length > 0 ? `${cards.length}` : undefined,
                 content: !signedIn ? (
                     <SignInPanel label="flashcards" />
-                ) : version === null ? (
+                ) : !revealed ? null : version === null ? (
                     <p className="text-base text-muted">Nothing came out of this one.</p>
                 ) : (
                     <FlashcardsTab
@@ -229,7 +253,7 @@ export default function AiStudyTools({
             meta: questions.length > 0 ? `${questions.length}` : undefined,
             content: !signedIn ? (
                 <SignInPanel label="quiz" />
-            ) : version === null ? (
+            ) : !revealed ? null : version === null ? (
                 <p className="text-base text-muted">Nothing came out of this one.</p>
             ) : (
                 <QuizTab
@@ -242,10 +266,26 @@ export default function AiStudyTools({
         };
     });
 
-    // The stored tab can fall out of the offered set — availability resolves, or
-    // the summary turns out to be missing — so the value handed to Radix is
-    // always one it has a trigger for.
-    const activeTab = offered.includes(tab) ? tab : offered[0];
+    if (chatEnabled) {
+        tabs.push({
+            value: "ask",
+            label: "Ask",
+            icon: MessageCircle,
+            content: shellVisible && activeTab === "ask" ? (
+                <DocumentAiChat
+                    documentId={documentId}
+                    onSignIn={() => {
+                        setTab("ask");
+                        setAskOpened(true);
+                        requestAuthPrompt("documentChat");
+                    }}
+                />
+            ) : null,
+        });
+    }
+
+    const showGenerate = !revealed && curatedKinds.length > 0
+        && (!shellVisible || (activeTab !== "ask" && (signedIn || activeTab === "summary")));
 
     return (
         <section
@@ -261,14 +301,16 @@ export default function AiStudyTools({
                         AI Study Tools
                     </h2>
                     <p className="mt-1 text-base text-muted">
-                        {revealed
-                            ? "Curated from this document and reviewed before publishing."
-                            : "Turn this document into a summary, flashcards, or a practice quiz."}
+                        {activeTab === "ask" && shellVisible
+                            ? "Ask questions and explore the passages behind each answer."
+                            : revealed
+                                ? "Curated from this document and reviewed before publishing."
+                                : "Turn this document into a summary, flashcards, or a practice quiz."}
                     </p>
                 </div>
             </div>
 
-            {!revealed && (
+            {(showGenerate || (!shellVisible && (chatEnabled || probing))) && (
                 <>
                     <div className="mt-5 flex flex-wrap gap-2" aria-live="polite">
                         {generating ? (
@@ -276,13 +318,25 @@ export default function AiStudyTools({
                                 <InlineSpinner label="Generating study tools" size={14} />
                                 <span>{stage ?? STAGES[0]}</span>
                             </div>
-                        ) : (
+                        ) : showGenerate ? (
                             <button
                                 type="button"
                                 onClick={handleGenerate}
                                 className="motion-hover motion-active flex items-center gap-2 rounded-xl bg-primary px-3 py-2 text-sm font-bold text-primary-foreground hover:opacity-90"
                             >
                                 <Sparkles size={14} aria-hidden="true" /> Generate study tools
+                            </button>
+                        ) : null}
+                        {chatEnabled && !shellVisible && (
+                            <button
+                                type="button"
+                                onClick={() => {
+                                    setTab("ask");
+                                    setAskOpened(true);
+                                }}
+                                className="motion-hover motion-active flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-bold text-foreground hover:bg-surface-hover"
+                            >
+                                <MessageCircle size={14} aria-hidden="true" /> Ask about this document
                             </button>
                         )}
                         {probing && <SkeletonBlock className="h-9 w-40" />}
@@ -297,11 +351,11 @@ export default function AiStudyTools({
               server-rendered summary text is in the HTML and stays indexable.
             */}
             {tabs.length > 0 && (
-                <div hidden={!revealed} className="mt-5">
+                <div hidden={!shellVisible} className="mt-5">
                     <StudyPanelShell
                         tabs={tabs}
                         value={activeTab}
-                        onValueChange={(next) => setTab(next as Kind)}
+                        onValueChange={(next) => setTab(next as WorkspaceTab)}
                     />
                 </div>
             )}

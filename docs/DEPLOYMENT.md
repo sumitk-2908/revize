@@ -73,6 +73,32 @@ In a signed-in browser open Data Structures, Module 1, Queue Operations. Check
 that the viewer reports three pages, page 2 is blank and page 3 has the worked
 example. A successful server-side download alone does not test browser access.
 
+## Signed-in document chat
+
+Chat defaults to off. Apply the document index migrations and
+`20261228000002_ai_chat.sql` before enabling it. Run the backend suite with
+`AI_TEST_DATABASE_URL` pointing to a disposable local database. From `frontend`,
+run `npx playwright install chromium` and `npm run test:chat`. The chat fixture
+uses synthetic accounts and avoids the main test project's account seeding.
+
+Before a pilot, obtain approval for Groq processing and 30-day inactive-chat
+retention. Schedule a daily service-role call to
+`supabase.rpc("purge_inactive_ai_chats", {}).execute()` and monitor its result.
+This removes inactive conversations and their messages, including conversations
+on current documents. Owners can delete chats immediately. Usage accounting
+survives deletion. Chat sends the title, question, up to three completed
+exchanges and selected passages to Groq. It has no secondary provider.
+
+Set `AI_CHAT_ENABLED=true` on the backend with the approved Groq key and limits.
+Deploy the updated service worker before testing private reads. Verify
+`GET /api/v1/ai/status` and test one indexed and one unindexed approved document
+through the staging proxy. Inspect a POST in the browser network panel to confirm
+that sources and answer deltas arrive before the final event. Stop one stream,
+refresh its history and confirm that partial text stays out of the next prompt.
+Check that a second account cannot read or delete the conversation. Switch
+`AI_CHAT_ENABLED` off to stop new generations while preserving owner reads and
+deletion. Continue manual indexing during the pilot.
+
 ## Document index
 
 Apply `20261228000000_document_index.sql` before deploying the upload handlers.

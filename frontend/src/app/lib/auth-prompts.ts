@@ -14,6 +14,7 @@ export type AuthPromptFeature =
   | "comment"
   | "resourceRequest"
   | "studySets"
+  | "documentChat"
   | "download";
 
 export type AuthPromptCopy = {
@@ -65,6 +66,10 @@ export const AUTH_PROMPT_COPY: Record<AuthPromptFeature, AuthPromptCopy> = {
   studySets: {
     title: "Generate flashcards and quizzes",
     description: "Sign in to generate flashcards and a practice quiz from this document.",
+  },
+  documentChat: {
+    title: "Ask about this document",
+    description: "Sign in to ask questions about this document and access your private chat history.",
   },
   download: {
     title: "Download this document",
