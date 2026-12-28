@@ -126,6 +126,16 @@ def _terms(query: str) -> list[str]:
     return list(dict.fromkeys(word for word in words if word not in _QUERY_FILLER))[:12]
 
 
+def grading_query(question: str, rubric: list[str] | None) -> str:
+    """Keep rubric terms in the 12-term retrieval window even for long questions."""
+    if not rubric:
+        return question
+    combined = " ".join([question, *rubric])
+    if len(combined) <= 1024 and len(_terms(question)) <= 6:
+        return combined
+    return " ".join([*_terms(question)[:6], *_terms(" ".join(rubric))[:6]])
+
+
 def _word_form(word: str) -> str:
     if len(word) > 3 and word.endswith("s") and not word.endswith(("ss", "us", "is")):
         return word[:-1]

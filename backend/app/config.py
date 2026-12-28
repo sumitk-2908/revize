@@ -41,6 +41,8 @@ class Settings(BaseSettings):
 
     # Server-side daily request quota per signed-in user for live student AI calls.
     AI_CHAT_ENABLED: bool = False
+    AI_TUTOR_ENABLED: bool = False
+    AI_GRADING_ENABLED: bool = False
     AI_DAILY_REQUEST_LIMIT_PER_USER: int = 5
     AI_ADMIN_DAILY_LIMIT: int = 20
     AI_INDEX_DAILY_LIMIT: int = 20

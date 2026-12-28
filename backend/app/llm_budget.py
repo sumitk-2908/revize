@@ -68,3 +68,20 @@ def fit_chat(body: dict[str, Any], passages: list[str]) -> int:
             keep -= 1
         else:
             raise ValueError("Question or strongest passage too large")
+
+
+# Leave room for the structured output under the pilot 8k TPM ceiling.
+TUTOR_INPUT = 6_000
+
+
+def fit_tutor(body: dict[str, Any], excerpts: list[str]) -> int:
+    """Keep whole numbered excerpts so returned anchors match provider input."""
+    message = body["messages"][-1]
+    prefix = message["content"] + "\nExcerpts:\n"
+    for count in range(len(excerpts), 0, -1):
+        message["content"] = prefix + json.dumps(
+            dict(enumerate(excerpts[:count], 1)), ensure_ascii=False
+        )
+        if estimate(body) <= TUTOR_INPUT:
+            return count
+    raise ValueError("No room for evidence")

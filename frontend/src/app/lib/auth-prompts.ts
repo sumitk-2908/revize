@@ -15,6 +15,7 @@ export type AuthPromptFeature =
   | "resourceRequest"
   | "studySets"
   | "documentChat"
+  | "documentTutor"
   | "download";
 
 export type AuthPromptCopy = {
@@ -70,6 +71,10 @@ export const AUTH_PROMPT_COPY: Record<AuthPromptFeature, AuthPromptCopy> = {
   documentChat: {
     title: "Ask about this document",
     description: "Sign in to ask questions about this document and access your private chat history.",
+  },
+  documentTutor: {
+    title: "Open Tutor Lab",
+    description: "Sign in to request explanations, practice questions and feedback based on this document.",
   },
   download: {
     title: "Download this document",

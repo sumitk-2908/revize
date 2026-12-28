@@ -39,6 +39,67 @@ export type ChatPage<T> = { items: T[]; next_cursor: string | null };
 export type AiQuota = { remaining: number; limit: number; used: number; reserved: number; reset_at: string };
 
 export type ChatRequest = { request_id: string; message: string; session_id?: string };
+export type AiStatus = { chat: boolean; tutor: boolean; grading: boolean };
+
+const tutorDifficulty = z.enum(["easy", "medium", "hard"]);
+export type TutorLevel = "eli5" | "undergrad" | "exam_prep";
+export type TutorDifficulty = z.infer<typeof tutorDifficulty>;
+export type TutorExplainRequest = { request_id: string; concept: string; level: TutorLevel };
+export type TutorPracticeRequest = {
+  request_id: string;
+  topic?: string;
+  difficulty: TutorDifficulty;
+  mcq_count: number;
+  short_answer_count: number;
+};
+export type TutorGradeRequest = { request_id: string; answer: string } & (
+  | { practice_id: string; item_index: number }
+  | { question: string; rubric_points?: string[] }
+);
+
+const tutorEvidence = {
+  sources: z.array(chatSource),
+  cited: z.array(z.number().int().positive()),
+  remaining: z.number(),
+};
+const tutorExplanation = z.object({
+  ...tutorEvidence,
+  explanation: z.string(),
+  key_takeaways: z.array(z.string()),
+  example: z.string(),
+  common_pitfall: z.string(),
+});
+const tutorPracticeSet = z.object({
+  ...tutorEvidence,
+  practice_id: z.string().uuid(),
+  difficulty: tutorDifficulty,
+  topic_focus: z.string(),
+  mcq_questions: z.array(z.object({
+    question: z.string(),
+    options: z.array(z.string()),
+    correct_index: z.number().int().nonnegative(),
+    explanation: z.string(),
+  }).refine((question) => question.correct_index < question.options.length)),
+  short_answer_prompts: z.array(z.object({
+    prompt: z.string(),
+    rubric_points: z.array(z.string()),
+    sample_answer: z.string(),
+  })),
+});
+const tutorGradeResult = z.object({
+  ...tutorEvidence,
+  score: z.number().int().min(0).max(10),
+  verdict: z.enum(["correct", "partial", "incorrect"]),
+  strengths: z.array(z.string()),
+  missing_points: z.array(z.string()),
+  feedback: z.string(),
+  model_answer: z.string(),
+});
+
+export type TutorEvidence = z.infer<z.ZodObject<typeof tutorEvidence>>;
+export type TutorExplanation = z.infer<typeof tutorExplanation>;
+export type TutorPracticeSet = z.infer<typeof tutorPracticeSet>;
+export type TutorGradeResult = z.infer<typeof tutorGradeResult>;
 
 export class AiAssistantError extends Error {
   constructor(public readonly code: string, public readonly status?: number) {
@@ -76,19 +137,25 @@ async function requireSuccess(response: Response, signal: AbortSignal) {
 async function sendRequest(
   path: string,
   signal: AbortSignal,
-  options: { isPublic?: boolean; method?: "GET" | "DELETE" | "POST"; chat?: ChatRequest } = {},
+  options: {
+    isPublic?: boolean;
+    method?: "GET" | "DELETE" | "POST";
+    body?: ChatRequest | TutorExplainRequest | TutorPracticeRequest | TutorGradeRequest;
+    stream?: boolean;
+    userId?: string;
+  } = {},
 ) {
   signal.throwIfAborted();
-  const session = options.isPublic ? null : await getApiSession();
+  const session = options.isPublic ? null : await getApiSession({ userId: options.userId });
   signal.throwIfAborted();
   if (!options.isPublic && !session?.access_token) throw new AiAssistantError("unauthorized", 401);
 
-  const body = options.chat && JSON.stringify(options.chat);
+  const body = options.body && JSON.stringify(options.body);
   const send = (token?: string) => fetch(`${API_ROOT}${path}`, {
     method: options.method ?? "GET",
     body,
     headers: {
-      Accept: options.chat ? "text/event-stream" : "application/json",
+      Accept: options.stream ? "text/event-stream" : "application/json",
       ...(body && { "Content-Type": "application/json" }),
       ...(token && { Authorization: `Bearer ${token}` }),
     },
@@ -99,12 +166,11 @@ async function sendRequest(
   });
 
   const response = await send(session?.access_token);
-  if (response.status !== 401 || !options.chat || !session) {
+  if (response.status !== 401 || !body || !session) {
     return requireSuccess(response, signal);
   }
 
-  // A pre-stream 401 is the only automatic retry. Keep the exact request body
-  // and ensure a session change cannot send the old account's question.
+  // Retry only after an authentication rejection and only for the same account.
   await response.body?.cancel();
   signal.throwIfAborted();
   const refreshed = await getApiSession({ forceRefresh: true, userId: session.user.id });
@@ -117,8 +183,38 @@ function cursorQuery(cursor: string | null) {
   return cursor === null ? "" : `?${new URLSearchParams({ cursor })}`;
 }
 
-export async function getAiStatus(signal: AbortSignal): Promise<{ chat: boolean }> {
+export async function getAiStatus(signal: AbortSignal): Promise<AiStatus> {
   return (await sendRequest("/status", signal, { isPublic: true })).json();
+}
+
+async function requestTutor<Result>(
+  documentId: number,
+  action: "explain" | "practice" | "grade",
+  body: TutorExplainRequest | TutorPracticeRequest | TutorGradeRequest,
+  schema: z.ZodType<Result>,
+  userId: string,
+  signal: AbortSignal,
+): Promise<Result> {
+  const response = await sendRequest(`/documents/${documentId}/tutor/${action}`, signal, {
+    method: "POST", body, userId,
+  });
+  const payload = await response.json().catch(() => undefined);
+  signal.throwIfAborted();
+  const result = schema.safeParse(payload);
+  if (!result.success) throw new AiAssistantError("invalid_response");
+  return result.data;
+}
+
+export function explainWithTutor(documentId: number, body: TutorExplainRequest, userId: string, signal: AbortSignal) {
+  return requestTutor<TutorExplanation>(documentId, "explain", body, tutorExplanation, userId, signal);
+}
+
+export function generateTutorPractice(documentId: number, body: TutorPracticeRequest, userId: string, signal: AbortSignal) {
+  return requestTutor<TutorPracticeSet>(documentId, "practice", body, tutorPracticeSet, userId, signal);
+}
+
+export function gradeWithTutor(documentId: number, body: TutorGradeRequest, userId: string, signal: AbortSignal) {
+  return requestTutor<TutorGradeResult>(documentId, "grade", body, tutorGradeResult, userId, signal);
 }
 
 export async function getAiQuota(signal: AbortSignal): Promise<AiQuota> {
@@ -160,7 +256,7 @@ export async function streamChat(
   onEvent: (event: ChatEvent) => void,
   signal: AbortSignal,
 ): Promise<void> {
-  const response = await sendRequest(`/documents/${documentId}/chat/stream`, signal, { method: "POST", chat });
+  const response = await sendRequest(`/documents/${documentId}/chat/stream`, signal, { method: "POST", body: chat, stream: true });
   const contentType = response.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   if (!response.body || contentType !== "text/event-stream") {
     await response.body?.cancel();

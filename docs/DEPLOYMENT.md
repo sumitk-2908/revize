@@ -138,3 +138,15 @@ so approval and revision checks continue to invalidate stale evidence.
 - [Environment variables](ENV_VARS.md)
 - [Security and Operations](SECURITY.md)
 - [Testing](TESTING.md)
+
+## Tutor Lab
+
+Apply `20261228000003_ai_tutor.sql` after the chat migration. Run the backend suite against a disposable local database and verify the tutor routes with synthetic material. Confirm Groq processing and the pilot limits before enabling `AI_TUTOR_ENABLED`. Chat can remain disabled. Tutor requests reserve up to 6,000 input and 2,000 output tokens, with the provider dispatch checked against the fitted request. The shared student quota counts each action.
+
+The service checks expiry at read time and clears expired sets during practice creation. Schedule the following maintenance query as database owner or service role to remove expired questions and rubrics even during idle periods.
+
+```sql
+delete from public.ai_tutor_practice_sets where expires_at <= statement_timestamp();
+```
+
+Keep `AI_GRADING_ENABLED` off until reviewers have checked at least 30 rubric-scored responses, including partial and adversarial answers, with at least 80% within one point of consensus. Review generated MCQs for ambiguous choices. Disable grading independently if quality drops. Disable Tutor Lab to stop all three actions. Neither switch affects published materials or existing study progress.

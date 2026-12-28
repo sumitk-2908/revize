@@ -41,6 +41,9 @@ Do not commit `.env`, `.env.*`, `*.env`, service-role keys, private signing keys
 | `LLM_FALLBACK_API_KEY` | Optional | Separate OpenAI credential. |
 | `LLM_FALLBACK_BASE_URL` | Optional | Only `https://api.openai.com/v1` is accepted. |
 | `LLM_FALLBACK_MODEL` | Optional | Only `gpt-5.4-mini` is accepted. |
+| `AI_CHAT_ENABLED` | Optional | Enables signed-in document chat. Defaults to false. |
+| `AI_TUTOR_ENABLED` | Optional | Enables Tutor Lab explanations and practice independently of chat. Defaults to false. Requires both Groq models and the tutor migration. |
+| `AI_GRADING_ENABLED` | Optional | Enables formative short-answer grading within Tutor Lab. Defaults to false. Keep off until calibration passes. |
 | `AI_DAILY_REQUEST_LIMIT_PER_USER` | Optional | 5 student actions per UTC day. One active action per actor and up to 5 student actions per rolling minute. |
 | `AI_ADMIN_DAILY_LIMIT`, `AI_INDEX_DAILY_LIMIT` | Optional | Separate per-actor UTC daily ceilings, both default to 20. |
 | `AI_MONTHLY_TOKEN_BUDGET` | Optional | 5,000,000 shared tokens per UTC calendar month. Zero stops new reservations. |

@@ -70,7 +70,12 @@ async def _chat(op, actor, **params):
 
 @router.get("/status")
 def status():
-    return {"chat": settings.AI_CHAT_ENABLED and llm.chat_configured()}
+    tutor = settings.AI_TUTOR_ENABLED and llm.is_configured()
+    return {
+        "chat": settings.AI_CHAT_ENABLED and llm.chat_configured(),
+        "tutor": tutor,
+        "grading": tutor and settings.AI_GRADING_ENABLED,
+    }
 
 
 @router.get("/quota")
@@ -138,17 +143,35 @@ async def delete_session(sid: UUID, actor: str = Depends(student)):
     return Response(status_code=204, headers=PRIVATE)
 
 
-def _pack(result, title, history, message):
-    prompt = [
-        {"role": "system", "content": POLICY},
-        *history,
-        {
-            "role": "user",
-            "content": json.dumps(
-                {"title": title[:160], "question": message}, ensure_ascii=False
-            ),
-        },
-    ]
+async def approved_document(document_id):
+    docs = await _db(
+        lambda: (
+            supabase.table("documents")
+            .select("title,ai_revision")
+            .eq("id", document_id)
+            .eq("status", "approved")
+            .limit(1)
+            .execute()
+            .data
+        )
+    )
+    if not docs:
+        raise HTTPException(404, "Document unavailable.")
+    return docs[0]
+
+
+async def evidence(document_id, revision, query):
+    result = await _db(lambda: rag.retrieve_document(supabase, document_id, query))
+    if result["state"] == "unavailable":
+        raise HTTPException(503, "Retrieval unavailable.")
+    if result["state"] != "ready":
+        raise HTTPException(422, {"code": "no_evidence"})
+    if result["source_revision"] != revision:
+        raise HTTPException(409, "Document changed.")
+    return result
+
+
+def source_windows(result, message):
     sources = []
     for n, passage in enumerate(result["passages"], 1):
         # Keep the displayed excerpt and its half-open anchor identical to the prompt.
@@ -165,6 +188,21 @@ def _pack(result, title, history, message):
                 "source_end": start + len(excerpt),
             }
         )
+    return sources
+
+
+def _pack(result, title, history, message):
+    prompt = [
+        {"role": "system", "content": POLICY},
+        *history,
+        {
+            "role": "user",
+            "content": json.dumps(
+                {"title": title[:160], "question": message}, ensure_ascii=False
+            ),
+        },
+    ]
+    sources = source_windows(result, message)
     prepared = llm.prepare_chat(prompt, [s["excerpt"] for s in sources])
     if isinstance(prepared, llm.LLMFailure):
         if prepared.code == "rate_limited":
@@ -320,20 +358,8 @@ async def chat(
 ):
     if not status()["chat"]:
         raise HTTPException(503, "Chat unavailable.")
-    docs = await _db(
-        lambda: (
-            supabase.table("documents")
-            .select("title,ai_revision")
-            .eq("id", document_id)
-            .eq("status", "approved")
-            .limit(1)
-            .execute()
-            .data
-        )
-    )
-    if not docs:
-        raise HTTPException(404, "Document unavailable.")
-    revision = docs[0]["ai_revision"]
+    document = await approved_document(document_id)
+    revision = document["ai_revision"]
     sid = str(payload.session_id) if payload.session_id else None
     history = []
     if sid:
@@ -346,16 +372,8 @@ async def chat(
                 source_revision=revision,
             )
         )["items"]
-    result = await _db(
-        lambda: rag.retrieve_document(supabase, document_id, payload.message)
-    )
-    if result["state"] == "unavailable":
-        raise HTTPException(503, "Retrieval unavailable.")
-    if result["state"] != "ready":
-        raise HTTPException(422, {"code": "no_evidence"})
-    if result["source_revision"] != revision:
-        raise HTTPException(409, "Document changed.")
-    prepared, sources = _pack(result, docs[0]["title"], history, payload.message)
+    result = await evidence(document_id, revision, payload.message)
+    prepared, sources = _pack(result, document["title"], history, payload.message)
     action = await ai_admission.reserve(
         actor_id=actor,
         client_request_id=payload.request_id,

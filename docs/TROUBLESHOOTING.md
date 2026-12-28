@@ -61,3 +61,9 @@ A 503 indicates missing provider configuration. A 422 can indicate missing docum
 A 503 before dispatch means paid work is unavailable. Verify migrations, effective server role and provider settings. Manual draft creation and published reads remain available. A 429 includes a UTC reset and Retry-After. Check per-actor, provider and shared capacity before increasing limits. Retry ambiguous responses with the same client_request_id. A 202 indicates an active action. A 409 may indicate a changed source, a different payload or an already closed action. Review the saved state before starting another.
 
 Unknown billing retains the maximum estimate even after the three-minute lease expires. A missing price or usage record reduces cost coverage. The admin report shows list-price estimates, not invoices. Treat unavailable analytics as an outage. Investigate by request UUID and allowlisted error code only. Keep HTTP bodies, credentials, study material and provider output out of diagnostic logs.
+
+## Tutor Lab
+
+Check `/api/v1/ai/status` for `tutor` and `grading`. Both require Tutor Lab and configured Groq models. Grading has its own switch. For a 404 during grading, check whether the practice set expired after 30 minutes, the account changed or the document was replaced or withdrawn. Generate a fresh set only on learner request.
+
+A 422 with `no_evidence` means retrieval found no usable passages or the response lacked valid support. Ask about a topic in the document. An abstention after provider dispatch still uses quota. For `budget`, shorten the input. Inspect admission and attempt metadata by request ID without collecting student answers. Practice scores use 0 for incorrect, 1 through 9 for partial credit and 10 for correct. They never award course credit.

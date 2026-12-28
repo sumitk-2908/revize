@@ -11,12 +11,11 @@ import {
     streamChat,
     type ChatMessage,
 } from "@/app/lib/api/ai-assistant";
-import { supabase } from "@/app/lib/api/core";
+import { useAiAccount, type AiAccount } from "./useAiAccount";
 
 const BUTTON = "rounded-lg border border-border px-3 py-2 text-sm font-semibold hover:bg-surface-hover disabled:opacity-50";
 const PRIMARY_BUTTON = "rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50";
 
-type Account = { id: string; controller: AbortController };
 type RequestSlot = "sessions" | "messages" | "quota" | "stream" | "delete";
 type Sessions = Awaited<ReturnType<typeof listChatSessions>>;
 type Messages = Awaited<ReturnType<typeof listChatMessages>>;
@@ -100,7 +99,7 @@ function Answer({ message }: { message: ChatMessage }) {
     );
 }
 
-function ChatWorkspace({ documentId, account }: { documentId: number; account: Account }) {
+function ChatWorkspace({ documentId, account }: { documentId: number; account: AiAccount }) {
     const [sessions, setSessions] = useState<Sessions>();
     const [quota, setQuota] = useState<Quota | null>();
     const [sessionId, setSessionId] = useState<string | null>(null);
@@ -439,21 +438,7 @@ function ChatWorkspace({ documentId, account }: { documentId: number; account: A
 }
 
 export default function DocumentAiChat({ documentId, onSignIn }: { documentId: number; onSignIn: () => void }) {
-    const [account, setAccount] = useState<Account | null>();
-
-    useEffect(() => {
-        let active: Account | null = null;
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-            if (active && active.id === session?.user.id) return;
-            active?.controller.abort();
-            active = session?.user ? { id: session.user.id, controller: new AbortController() } : null;
-            setAccount(active);
-        });
-        return () => {
-            active?.controller.abort();
-            subscription.unsubscribe();
-        };
-    }, []);
+    const account = useAiAccount();
 
     if (account === undefined) return <p role="status" className="text-sm text-muted">Checking sign-in…</p>;
     if (!account) {

@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Brain, FileText, LockKeyhole, MessageCircle, Sparkles } from "lucide-react";
+import { BookOpen, Brain, FileText, GraduationCap, LockKeyhole, MessageCircle, Sparkles } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/app/context/AuthContext";
 import { requestAuthPrompt } from "@/app/lib/auth-prompts";
-import { getAiStatus } from "@/app/lib/api/ai-assistant";
+import { getAiStatus, type AiStatus } from "@/app/lib/api/ai-assistant";
 import {
     fetchStudySets,
     studySetsKey,
@@ -21,16 +21,11 @@ import SummaryTab from "./study/SummaryTab";
 import FlashcardsTab from "./study/FlashcardsTab";
 import QuizTab from "./study/QuizTab";
 import DocumentAiChat from "./ai/DocumentAiChat";
+import AiTutorLab from "./ai/AiTutorLab";
 import { parseFlashcards, parseQuiz, payloadOf, type SummaryContent } from "./study/payload";
 
 /**
- * The document page's study workspace for published materials and document chat.
- *
- * What a student generates is an artifact an admin already curated and published
- * — the button reveals it, it does not call a model. That is deliberate: the
- * review gate is the whole reason this content is trustworthy, and the Groq free
- * tier is 200K tokens/day for the entire organisation, so a per-student model call
- * would exhaust it in an afternoon.
+ * The document page's study workspace for published materials, chat and Tutor Lab.
  *
  * The shell is rendered from the first paint and held behind `hidden` rather than
  * mounted on reveal, so the server-rendered summary text is in the HTML and stays
@@ -39,7 +34,7 @@ import { parseFlashcards, parseQuiz, payloadOf, type SummaryContent } from "./st
  */
 
 type Kind = "summary" | StudyKind;
-type WorkspaceTab = Kind | "ask";
+type WorkspaceTab = Kind | "ask" | "tutor";
 
 const KIND_META: Record<Kind, { label: string; icon: typeof FileText }> = {
     summary: { label: "Summary", icon: FileText },
@@ -100,17 +95,19 @@ export default function AiStudyTools({
     const [sets, setSets] = useState<DocumentAiContent[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [tab, setTab] = useState<WorkspaceTab | null>(null);
-    const [chatEnabled, setChatEnabled] = useState(false);
-    const [askOpened, setAskOpened] = useState(false);
+    const [{ chat: chatEnabled, tutor: tutorEnabled, grading: gradingEnabled }, setStatus] = useState<AiStatus>({
+        chat: false, tutor: false, grading: false,
+    });
+    const [assistantOpened, setAssistantOpened] = useState(false);
 
     const progress = useStudyProgress(documentId, signedIn && revealed);
 
     useEffect(() => {
         const controller = new AbortController();
-        void getAiStatus(controller.signal).then(({ chat }) => {
-            if (!controller.signal.aborted) setChatEnabled(chat);
+        void getAiStatus(controller.signal).then((status) => {
+            if (!controller.signal.aborted) setStatus(status);
         }).catch(() => {
-            // Published study tools are available when the chat API is offline.
+            // Published study tools are available when the assistant API is offline.
         });
         return () => controller.abort();
     }, []);
@@ -198,17 +195,22 @@ export default function AiStudyTools({
     if (!signedIn || availability.data?.flashcards) curatedKinds.push("flashcards");
     if (!signedIn || availability.data?.quiz) curatedKinds.push("quiz");
 
-    if (curatedKinds.length === 0 && !chatEnabled && !probing) return null;
+    const assistantTab = chatEnabled ? "ask" : tutorEnabled ? "tutor" : null;
+    if (curatedKinds.length === 0 && !assistantTab && !probing) return null;
 
-    // With no public summary, signed-out students go straight to Ask and can
+    // With no public summary, signed-out students go straight to an assistant and can
     // still reach the sign-in prompts for the protected study sets.
-    const openAskDirectly = chatEnabled && !probing
+    const openAssistantDirectly = assistantTab !== null && !probing
         && (curatedKinds.length === 0 || (!signedIn && !summary));
-    const fallbackTab = openAskDirectly ? "ask" : curatedKinds[0] ?? "ask";
-    const activeTab = tab === "ask"
-        ? (chatEnabled ? tab : fallbackTab)
-        : (tab && curatedKinds.includes(tab) ? tab : fallbackTab);
-    const shellVisible = revealed || askOpened || openAskDirectly;
+    const fallbackTab = openAssistantDirectly ? assistantTab : curatedKinds[0] ?? assistantTab ?? "ask";
+    const availableTab = tab === "ask" ? chatEnabled : tab === "tutor" ? tutorEnabled : tab && curatedKinds.includes(tab);
+    const activeTab = availableTab && tab ? tab : fallbackTab;
+    const shellVisible = revealed || assistantOpened || openAssistantDirectly;
+
+    const openAssistant = (tab: "ask" | "tutor") => {
+        setTab(tab);
+        setAssistantOpened(true);
+    };
 
     const tabs: StudyTabDef[] = curatedKinds.map((kind) => {
         const { label, icon } = KIND_META[kind];
@@ -275,8 +277,7 @@ export default function AiStudyTools({
                 <DocumentAiChat
                     documentId={documentId}
                     onSignIn={() => {
-                        setTab("ask");
-                        setAskOpened(true);
+                        openAssistant("ask");
                         requestAuthPrompt("documentChat");
                     }}
                 />
@@ -284,8 +285,26 @@ export default function AiStudyTools({
         });
     }
 
+    if (tutorEnabled) {
+        tabs.push({
+            value: "tutor",
+            label: "Tutor Lab",
+            icon: GraduationCap,
+            content: shellVisible && activeTab === "tutor" ? (
+                <AiTutorLab
+                    documentId={documentId}
+                    grading={gradingEnabled}
+                    onSignIn={() => {
+                        openAssistant("tutor");
+                        requestAuthPrompt("documentTutor");
+                    }}
+                />
+            ) : null,
+        });
+    }
+
     const showGenerate = !revealed && curatedKinds.length > 0
-        && (!shellVisible || (activeTab !== "ask" && (signedIn || activeTab === "summary")));
+        && (!shellVisible || (activeTab !== "ask" && activeTab !== "tutor" && (signedIn || activeTab === "summary")));
 
     return (
         <section
@@ -303,6 +322,8 @@ export default function AiStudyTools({
                     <p className="mt-1 text-base text-muted">
                         {activeTab === "ask" && shellVisible
                             ? "Ask questions and explore the passages behind each answer."
+                            : activeTab === "tutor" && shellVisible
+                                ? "Explore concepts and practice with questions from this document."
                             : revealed
                                 ? "Curated from this document and reviewed before publishing."
                                 : "Turn this document into a summary, flashcards, or a practice quiz."}
@@ -310,7 +331,7 @@ export default function AiStudyTools({
                 </div>
             </div>
 
-            {(showGenerate || (!shellVisible && (chatEnabled || probing))) && (
+            {(showGenerate || (!shellVisible && (assistantTab || probing))) && (
                 <>
                     <div className="mt-5 flex flex-wrap gap-2" aria-live="polite">
                         {generating ? (
@@ -330,13 +351,19 @@ export default function AiStudyTools({
                         {chatEnabled && !shellVisible && (
                             <button
                                 type="button"
-                                onClick={() => {
-                                    setTab("ask");
-                                    setAskOpened(true);
-                                }}
+                                onClick={() => openAssistant("ask")}
                                 className="motion-hover motion-active flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-bold text-foreground hover:bg-surface-hover"
                             >
                                 <MessageCircle size={14} aria-hidden="true" /> Ask about this document
+                            </button>
+                        )}
+                        {tutorEnabled && !shellVisible && (
+                            <button
+                                type="button"
+                                onClick={() => openAssistant("tutor")}
+                                className="motion-hover motion-active flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-bold text-foreground hover:bg-surface-hover"
+                            >
+                                <GraduationCap size={14} aria-hidden="true" /> Open Tutor Lab
                             </button>
                         )}
                         {probing && <SkeletonBlock className="h-9 w-40" />}

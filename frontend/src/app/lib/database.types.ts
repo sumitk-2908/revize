@@ -285,6 +285,49 @@ export type Database = {
         }
         Relationships: []
       }
+      ai_tutor_practice_sets: {
+        Row: {
+          actor_id: string
+          document_id: number
+          expires_at: string
+          id: string
+          items: NonNullable<Json>
+          source_revision: string
+        }
+        ComputedFields: never
+        Insert: {
+          actor_id: string
+          document_id: number
+          expires_at: string
+          id: string
+          items: NonNullable<Json>
+          source_revision: string
+        }
+        Update: {
+          actor_id?: string
+          document_id?: number
+          expires_at?: string
+          id?: string
+          items?: NonNullable<Json>
+          source_revision?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ai_tutor_practice_sets_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: false
+            referencedRelation: "documents"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "ai_tutor_practice_sets_document_id_fkey"
+            columns: ["document_id"]
+            isOneToOne: false
+            referencedRelation: "weekly_trending_documents"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       ai_usage_logs: {
         Row: {
           attempt_number: number | null
@@ -1550,6 +1593,16 @@ export type Database = {
     Functions: {
       ai_chat: { Args: { p_data: Json; p_op: string }; Returns: Json }
       ai_transition: { Args: { p_data: Json; p_op: string }; Returns: Json }
+      ai_tutor_practice: {
+        Args: {
+          p_actor: string
+          p_document_id: number
+          p_id: string
+          p_items?: Json
+          p_revision: string
+        }
+        Returns: Json
+      }
       append_ai_chat_message: {
         Args: {
           p_citations?: Json
