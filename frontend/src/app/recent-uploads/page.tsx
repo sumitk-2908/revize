@@ -93,34 +93,29 @@ function RecentUploadsContent() {
 
   return (
     <div className="animate-fade-up mx-auto w-full max-w-6xl space-y-6">
-      <div className="flex items-center gap-4 rounded-3xl border border-success/20 bg-success/5 p-6 shadow-sm">
-        <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-success text-white">
-          <Upload size={24} />
-        </div>
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-foreground">Recent Uploads</h1>
-          <p className="mt-1 text-sm font-semibold tracking-wider text-success">The newest resources added to the portal</p>
-        </div>
-      </div>
+      <header className="border-b border-border pb-5">
+        <h1 className="font-display text-4xl font-normal tracking-[-0.02em] text-foreground">Recent uploads</h1>
+        <p className="mt-1 text-base text-muted">Newest approved files across all subjects</p>
+      </header>
 
       {showContributionPrompt && (
-        <div className="flex flex-col gap-4 rounded-2xl border border-success/20 bg-success/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-sm font-extrabold tracking-tight text-foreground">These resources helped you.</p>
-            <p className="mt-1 text-sm leading-6 font-medium text-muted">Consider uploading your own notes to help future students.</p>
+            <p className="text-sm font-medium text-foreground">Share notes that helped you</p>
+            <p className="mt-0.5 text-sm text-muted">Upload material for subjects your classmates need.</p>
           </div>
           <div className="flex shrink-0 gap-2">
-            <button onClick={requestUploadPrompt} className="motion-hover motion-active rounded-xl bg-success px-4 py-2 text-sm font-bold text-white hover:opacity-90">
-              Upload Notes
+            <button onClick={requestUploadPrompt} className="motion-hover motion-active rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">
+              Upload notes
             </button>
             <button
               onClick={() => {
                 dismissContributionPrompt();
                 setShowContributionPrompt(false);
               }}
-              className="motion-hover motion-active rounded-xl px-3 py-2 text-sm font-bold text-muted hover:bg-surface-hover"
+              className="motion-hover motion-active rounded-lg px-3 py-2 text-sm font-medium text-muted hover:bg-surface-hover hover:text-foreground"
             >
-              Later
+              Dismiss
             </button>
           </div>
         </div>
@@ -130,11 +125,11 @@ function RecentUploadsContent() {
         {loading ? (
           <div className="col-span-full"><DocumentGridSkeleton count={6} /></div>
         ) : documents.length === 0 ? (
-          <div className="col-span-full rounded-2xl border border-dashed border-success/30 bg-success/5 p-8 text-center">
-            <h2 className="text-lg font-extrabold tracking-tight text-foreground">{getUploadPromptCopy(0).title}</h2>
-            <p className="mx-auto mt-1 max-w-md text-sm leading-6 font-medium text-muted">{getUploadPromptCopy(0).message}</p>
-            <button onClick={requestUploadPrompt} className="motion-hover motion-active mt-4 inline-flex rounded-xl bg-success px-4 py-2 text-sm font-bold text-white hover:opacity-90">
-              Upload Notes
+          <div className="col-span-full rounded-xl border border-dashed border-border bg-surface p-8 text-center">
+            <h2 className="text-lg font-medium text-foreground">{getUploadPromptCopy(0).title}</h2>
+            <p className="mx-auto mt-1 max-w-md text-sm text-muted">{getUploadPromptCopy(0).message}</p>
+            <button onClick={requestUploadPrompt} className="motion-hover motion-active mt-4 inline-flex rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">
+              Upload notes
             </button>
           </div>
         ) : (

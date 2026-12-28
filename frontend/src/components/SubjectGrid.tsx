@@ -55,14 +55,14 @@ export default function SubjectGrid({ subjects, subjectCounts, branches, default
 
   return (
     <>
-      <div className="mb-6 grid grid-cols-2 gap-3">
-        <label className="min-w-0">
-          <span className="mb-1.5 block text-xs font-bold text-muted">Branch</span>
+      <div className="mb-6 flex flex-wrap items-end gap-3">
+        <label className="w-full min-w-[160px] sm:w-48">
+          <span className="mb-1.5 block text-xs font-medium text-subtle">Branch</span>
           <select
             aria-label="Filter by branch"
             value={branchId ?? ""}
             onChange={(event) => setBranchOverride({ value: event.target.value ? Number(event.target.value) : null })}
-            className="motion-focus h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm font-semibold text-foreground outline-none focus:border-primary"
+            className="motion-focus h-9 w-full rounded-lg border border-border bg-surface px-3 text-sm font-medium text-foreground outline-none focus:border-primary"
           >
             <option value="">All branches</option>
             {branches.map((branch) => (
@@ -70,13 +70,13 @@ export default function SubjectGrid({ subjects, subjectCounts, branches, default
             ))}
           </select>
         </label>
-        <label className="min-w-0">
-          <span className="mb-1.5 block text-xs font-bold text-muted">Year</span>
+        <label className="w-full min-w-[160px] sm:w-48">
+          <span className="mb-1.5 block text-xs font-medium text-subtle">Year</span>
           <select
             aria-label="Filter by year"
             value={year ?? ""}
             onChange={(event) => setYearOverride({ value: event.target.value ? Number(event.target.value) : null })}
-            className="motion-focus h-10 w-full rounded-xl border border-border bg-surface px-3 text-sm font-semibold text-foreground outline-none focus:border-primary"
+            className="motion-focus h-9 w-full rounded-lg border border-border bg-surface px-3 text-sm font-medium text-foreground outline-none focus:border-primary"
           >
             <option value="">All years</option>
             {ACADEMIC_YEARS.map((academicYear) => (
@@ -89,15 +89,15 @@ export default function SubjectGrid({ subjects, subjectCounts, branches, default
       {filteredSubjects.length === 0 ? (
         <EmptyState
           title="No subjects match this filter"
-          message="Clear the branch and year filters to see everything, or upload notes for a class your batch needs."
+          message="Clear the branch and year filters to view all subjects, or upload notes for a class."
           icon={BookOpen}
           action={
             <>
-              <button onClick={clearFilters} className="motion-hover motion-active rounded-xl border border-border bg-surface px-4 py-2 text-sm font-bold text-foreground hover:bg-surface-hover">
+              <button onClick={clearFilters} className="motion-hover motion-active rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-foreground hover:bg-surface-hover">
                 Show all subjects
               </button>
-              <button onClick={requestUploadPrompt} className="motion-hover motion-active inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:opacity-90">
-                <Upload size={15} /> Upload Notes
+              <button onClick={requestUploadPrompt} className="motion-hover motion-active inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">
+                <Upload size={15} strokeWidth={1.5} /> Upload notes
               </button>
             </>
           }
@@ -109,7 +109,7 @@ export default function SubjectGrid({ subjects, subjectCounts, branches, default
             const count = subjectCounts[sub.name.toUpperCase()] || 0;
 
             return (
-              <ScrollReveal key={sub.slug} layout className={`flex w-full ${spanClass(design.span)}`} transition={{ duration: 0.42, delay: Math.min(index * 0.045, 0.3), ease: [0.32, 0.72, 0, 1] }}>
+              <ScrollReveal key={sub.slug} layout className={`flex w-full ${spanClass(design.span)}`} transition={{ duration: 0.28, delay: Math.min(index * 0.035, 0.21), ease: [0.22, 1, 0.36, 1] }}>
                 <SubjectCard
                   name={sub.name}
                   count={count}

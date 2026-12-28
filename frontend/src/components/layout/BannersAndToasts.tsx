@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import * as Toast from "@radix-ui/react-toast";
-import { Mail, WifiOff, Loader2, Sparkles } from "lucide-react";
+import { Mail, WifiOff, Loader2 } from "lucide-react";
 import { useAuth } from "@/app/context/AuthContext";
 import { useSidebar } from "@/app/context/SidebarContext";
 import { useNotifications } from "@/app/context/NotificationsContext";
@@ -29,15 +29,15 @@ export const BannersAndToasts = () => {
   return (
     <>
       {isBackendWarming && (
-        <div className="z-50 flex items-center justify-center gap-2 border-b border-primary/20 bg-primary/10 px-4 py-2 text-center text-xs font-semibold text-primary transition-all">
-          <Loader2 size={14} className="animate-spin text-primary" />
-          <span>Connecting to server... Waking up free-tier backend (~15-20s)</span>
+        <div className="z-50 flex items-center justify-center gap-2 border-b border-border bg-surface-hover px-4 py-2 text-center text-xs font-medium text-muted">
+          <Loader2 size={13} strokeWidth={1.5} className="animate-spin text-foreground" />
+          <span>Connecting to server (may take 15 to 20 seconds)</span>
         </div>
       )}
       {isStudent && !emailConfirmed && (
-        <div className="z-50 flex items-center justify-center gap-2 bg-warning/10 px-4 py-2 text-center text-xs font-semibold text-warning">
-          <Mail size={14} /><span>Please verify your email address to unlock upload privileges.</span>
-          <button onClick={sendVerificationEmail} className="ml-2 font-bold underline hover:opacity-80">Send Link</button>
+        <div className="z-50 flex items-center justify-center gap-2 border-b border-border bg-surface-hover px-4 py-2 text-center text-xs font-medium text-foreground">
+          <Mail size={13} strokeWidth={1.5} className="text-warning" /><span>Verify your email address to upload documents.</span>
+          <button onClick={sendVerificationEmail} className="ml-1 font-medium underline hover:opacity-80">Send link</button>
         </div>
       )}
       {isOffline && (

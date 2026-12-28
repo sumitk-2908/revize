@@ -106,27 +106,29 @@ export default function HomeClient({ initialSubjects, counts, branches }: HomeCl
         {authStatus === "authenticated" && (
           <motion.section
             key="greeting"
-            initial={{ opacity: 0, height: 0, overflow: "hidden" }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0 }}
-            transition={{ duration: 0.5, ease: "easeOut" }}
-            className="mb-6 flex flex-wrap items-center justify-between gap-3 py-6"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            className="mb-6 flex flex-wrap items-baseline justify-between gap-3 border-b border-border pb-5"
           >
-            <div className="flex min-w-0 items-baseline gap-2">
-              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                Welcome to <span className="text-primary">Revize</span>
+            <div className="min-w-0">
+              <h1 className="font-display text-4xl font-normal tracking-[-0.02em] text-foreground">
+                Subjects
               </h1>
-              {firstName && <span className="hidden text-sm text-muted sm:inline">· Welcome back, {firstName}</span>}
+              <p className="mt-1 text-base text-muted">
+                {firstName ? `${firstName} · Browse approved materials by subject and module` : "Browse approved materials by subject and module"}
+              </p>
             </div>
           </motion.section>
         )}
       </AnimatePresence>
 
-      <motion.section layout className={authStatus !== "authenticated" ? "border-t border-border pt-12" : ""}>
+      <motion.section id="subjects" layout className={authStatus !== "authenticated" ? "border-t border-border pt-10" : ""}>
         {authStatus !== "authenticated" && (
-          <div className="mb-8 text-center">
-            <h2 className="text-2xl font-bold text-foreground">Browse All Subjects</h2>
-            <p className="text-muted">Explore our complete collection of academic materials by domain</p>
+          <div className="mb-6">
+            <h2 className="font-display text-3xl font-normal tracking-[-0.02em] text-foreground">Browse subjects</h2>
+            <p className="mt-1 text-base text-muted">Filter by branch and academic year to find materials for your courses</p>
           </div>
         )}
         <SubjectGrid

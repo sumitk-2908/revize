@@ -36,15 +36,15 @@ export const MobileNav = () => {
       {/* ── Bottom tab bar ─────────────────────────────────── */}
       <nav
         aria-label="Mobile navigation"
-        className="pb-safe fixed inset-x-0 bottom-0 z-40 flex h-[68px] items-center justify-around border-t border-border bg-surface/90 px-2 backdrop-blur-xl lg:hidden"
+        className="pb-safe fixed inset-x-0 bottom-0 z-40 flex h-[64px] items-center justify-around border-t border-border bg-surface px-2 lg:hidden"
       >
         <Link
           href="/"
           onClick={() => setShowMobileMenu(false)}
           aria-current={pathname === "/" ? "page" : undefined}
-          className={`flex min-w-[64px] flex-col items-center justify-center gap-1 rounded-xl p-2 transition-colors ${pathname === "/" ? "bg-primary/10 text-primary" : "text-muted hover:bg-surface-hover"}`}
+          className={`flex min-w-[64px] flex-col items-center justify-center gap-1 rounded-lg p-2 transition-colors ${pathname === "/" ? "bg-accent text-foreground" : "text-muted hover:bg-surface-hover"}`}
         >
-          <Home size={22} aria-hidden="true" /><span className="text-xs font-bold">Home</span>
+          <Home size={20} strokeWidth={1.5} aria-hidden="true" /><span className="text-xs font-medium">Subjects</span>
         </Link>
 
         {isSignedIn ? (
@@ -52,13 +52,13 @@ export const MobileNav = () => {
             href="/profile"
             onClick={() => setShowMobileMenu(false)}
             aria-current={pathname === "/profile" ? "page" : undefined}
-            className={`flex min-w-[64px] flex-col items-center justify-center gap-1 rounded-xl p-2 transition-colors ${pathname === "/profile" ? "bg-primary/10 text-primary" : "text-muted hover:bg-surface-hover"}`}
+            className={`flex min-w-[64px] flex-col items-center justify-center gap-1 rounded-lg p-2 transition-colors ${pathname === "/profile" ? "bg-accent text-foreground" : "text-muted hover:bg-surface-hover"}`}
           >
-            <User size={22} aria-hidden="true" /><span className="text-xs font-bold">Profile</span>
+            <User size={20} strokeWidth={1.5} aria-hidden="true" /><span className="text-xs font-medium">Profile</span>
           </Link>
         ) : (
-          <button type="button" onClick={() => openAuthPrompt("profile")} className="flex min-w-[64px] flex-col items-center justify-center gap-1 rounded-xl p-2 text-muted transition-colors hover:bg-surface-hover">
-            <User size={22} aria-hidden="true" /><span className="text-xs font-bold">Profile</span>
+          <button type="button" onClick={() => openAuthPrompt("profile")} className="flex min-w-[64px] flex-col items-center justify-center gap-1 rounded-lg p-2 text-muted transition-colors hover:bg-surface-hover">
+            <User size={20} strokeWidth={1.5} aria-hidden="true" /><span className="text-xs font-medium">Profile</span>
           </button>
         )}
 
@@ -67,13 +67,13 @@ export const MobileNav = () => {
             href="/bookmarks"
             onClick={() => setShowMobileMenu(false)}
             aria-current={pathname === "/bookmarks" ? "page" : undefined}
-            className={`flex min-w-[64px] flex-col items-center justify-center gap-1 rounded-xl p-2 transition-colors ${pathname === "/bookmarks" ? "bg-warning/10 text-warning" : "text-muted hover:bg-surface-hover"}`}
+            className={`flex min-w-[64px] flex-col items-center justify-center gap-1 rounded-lg p-2 transition-colors ${pathname === "/bookmarks" ? "bg-accent text-foreground" : "text-muted hover:bg-surface-hover"}`}
           >
-            <Bookmark size={22} aria-hidden="true" /><span className="text-xs font-bold">Bookmarks</span>
+            <Bookmark size={20} strokeWidth={1.5} className={pathname === "/bookmarks" ? "fill-ribbon text-ribbon" : ""} aria-hidden="true" /><span className="text-xs font-medium">Bookmarks</span>
           </Link>
         ) : (
-          <button type="button" onClick={() => openAuthPrompt("sidebarBookmark")} className="flex min-w-[64px] flex-col items-center justify-center gap-1 rounded-xl p-2 text-muted transition-colors hover:bg-surface-hover">
-            <Bookmark size={22} aria-hidden="true" /><span className="text-xs font-bold">Bookmarks</span>
+          <button type="button" onClick={() => openAuthPrompt("sidebarBookmark")} className="flex min-w-[64px] flex-col items-center justify-center gap-1 rounded-lg p-2 text-muted transition-colors hover:bg-surface-hover">
+            <Bookmark size={20} strokeWidth={1.5} aria-hidden="true" /><span className="text-xs font-medium">Bookmarks</span>
           </button>
         )}
 
@@ -84,9 +84,9 @@ export const MobileNav = () => {
           aria-haspopup="dialog"
           aria-expanded={showMobileMenu}
           onClick={() => setShowMobileMenu(true)}
-          className={`flex min-w-[64px] flex-col items-center justify-center gap-1 rounded-xl p-2 transition-colors ${showMobileMenu ? "bg-primary/10 text-primary" : "text-muted hover:bg-surface-hover"}`}
+          className={`flex min-w-[64px] flex-col items-center justify-center gap-1 rounded-lg p-2 transition-colors ${showMobileMenu ? "bg-accent text-foreground" : "text-muted hover:bg-surface-hover"}`}
         >
-          <Menu size={22} aria-hidden="true" /><span className="text-xs font-bold">More</span>
+          <Menu size={20} strokeWidth={1.5} aria-hidden="true" /><span className="text-xs font-medium">More</span>
         </button>
       </nav>
 
@@ -106,10 +106,10 @@ export const MobileNav = () => {
             className="motion-sidebar-sheet fixed inset-x-0 bottom-0 z-[61] max-h-[85vh] w-full overflow-y-auto rounded-t-3xl border-t border-border bg-surface p-6 pb-28 shadow-2xl lg:hidden"
           >
             <div className="mb-6 flex items-center justify-between">
-              <Dialog.Title className="text-xl font-extrabold text-foreground">More Options</Dialog.Title>
+              <Dialog.Title className="text-xl font-medium text-foreground">More options</Dialog.Title>
               <Dialog.Close asChild>
-                <button aria-label="Close menu" className="rounded-full bg-surface-hover p-2 text-muted hover:text-foreground">
-                  <X size={20} aria-hidden="true" />
+                <button aria-label="Close menu" className="rounded-lg bg-surface-hover p-2 text-muted hover:text-foreground">
+                  <X size={18} strokeWidth={1.5} aria-hidden="true" />
                 </button>
               </Dialog.Close>
             </div>
@@ -160,7 +160,7 @@ export const MobileNav = () => {
               </div>
 
               <div className="space-y-3 border-t border-border pt-5">
-                <p className="text-xs font-bold uppercase tracking-wider text-muted">Settings</p>
+                <p className="text-xs font-medium text-subtle">Preferences</p>
                 <button
                   type="button"
                   onClick={toggleTheme}
@@ -185,7 +185,7 @@ export const MobileNav = () => {
                 )}
                 {showNotifications && isSignedIn && (
                   <div role="dialog" aria-label="Notifications" className="max-h-64 space-y-1 overflow-y-auto rounded-xl border border-border bg-surface p-2">
-                    {notifications.length === 0 ? <p className="p-4 text-center text-xs text-muted">All caught up!</p> : notifications.map((notif) => (
+                    {notifications.length === 0 ? <p className="p-4 text-center text-xs text-muted">All caught up</p> : notifications.map((notif) => (
                       <button type="button" key={notif.id} onClick={() => handleMarkAsRead(notif.id, notif.is_read ?? false)} className={`flex w-full cursor-pointer flex-col gap-1 rounded-xl p-3 text-left transition-colors hover:bg-surface-hover ${!notif.is_read ? "bg-accent/50" : ""}`}>
                         <span className="flex items-start justify-between gap-2"><span className={`text-xs ${!notif.is_read ? "font-bold text-foreground" : "font-semibold text-muted"}`}>{notif.title}</span>{!notif.is_read ? <span className="mt-1 size-2 shrink-0 rounded-full bg-primary" /> : <CheckCheck size={12} className="mt-0.5 shrink-0 text-success" />}</span>
                         <span className="text-xs leading-tight text-muted">{notif.message}</span>
@@ -215,7 +215,7 @@ export const MobileNav = () => {
         <Dialog.Portal>
           <Dialog.Overlay className="motion-modal fixed inset-0 z-[100] bg-black/50 backdrop-blur-sm" />
           <Dialog.Content className="motion-modal fixed left-[50%] top-[50%] z-[101] w-full max-w-sm translate-x-[-50%] translate-y-[-50%] rounded-3xl border border-border bg-surface p-6 shadow-2xl">
-            <Dialog.Title className="mb-2 text-lg font-extrabold text-foreground">Sign Out</Dialog.Title>
+            <Dialog.Title className="mb-2 text-xl font-medium text-foreground">Sign out</Dialog.Title>
             <Dialog.Description className="mb-6 text-sm font-medium text-muted">
               Are you sure you want to sign out? You will need to sign back in to access your bookmarks and history.
             </Dialog.Description>

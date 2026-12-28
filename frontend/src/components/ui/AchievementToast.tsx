@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Medal, X } from "lucide-react";
+import { Award, X } from "lucide-react";
 
 interface ToastProps {
   title: string;
@@ -19,38 +19,38 @@ export default function AchievementToast({
   const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
-    // Small delay to trigger animation
-    setTimeout(() => setIsVisible(true), 50);
+    const enter = setTimeout(() => setIsVisible(true), 40);
 
     const timer = setTimeout(() => {
       setIsVisible(false);
-      setTimeout(onClose, 300); // Wait for fade out animation before unmounting
+      setTimeout(onClose, 260);
     }, duration);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(enter);
+      clearTimeout(timer);
+    };
   }, [duration, onClose]);
 
   return (
     <div
       role="status"
       aria-live="polite"
-      className={`premium-transition fixed right-6 bottom-6 z-50 flex max-w-sm transform items-start gap-4 rounded-2xl border border-warning/20 bg-surface p-4 shadow-xl
-        ${
-          isVisible
-            ? "translate-y-0 opacity-100"
-            : "pointer-events-none translate-y-4 opacity-0"
-        }
-      `}
+      className={`premium-transition fixed right-6 bottom-6 z-50 flex max-w-sm items-start gap-3 rounded-xl border border-border bg-surface p-4 shadow-[0_8px_24px_rgba(17,17,19,0.08)] dark:shadow-none ${
+        isVisible
+          ? "translate-y-0 opacity-100"
+          : "pointer-events-none translate-y-3 opacity-0"
+      }`}
     >
-      <div className="flex size-10 shrink-0 items-center justify-center rounded-full bg-warning/10 text-warning">
-        <Medal size={20} />
+      <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-accent text-foreground">
+        <Award size={16} strokeWidth={1.5} aria-hidden="true" />
       </div>
 
-      <div className="flex-1">
-        <h4 className="text-sm font-extrabold tracking-tight text-foreground">
-          🏆 Badge Unlocked!
+      <div className="min-w-0 flex-1">
+        <h4 className="text-sm font-medium text-foreground">
+          Badge earned
         </h4>
-        <p className="mt-0.5 text-xs font-bold tracking-wider text-warning uppercase">
+        <p className="mt-0.5 text-xs font-medium text-ribbon-text">
           {title}
         </p>
         <p className="mt-1 text-xs text-muted">
@@ -59,10 +59,12 @@ export default function AchievementToast({
       </div>
 
       <button
+        type="button"
+        aria-label="Dismiss notification"
         onClick={() => setIsVisible(false)}
-        className="motion-hover shrink-0 text-muted hover:text-foreground"
+        className="motion-hover shrink-0 rounded-md p-0.5 text-subtle hover:text-foreground"
       >
-        <X size={16} />
+        <X size={15} strokeWidth={1.5} aria-hidden="true" />
       </button>
     </div>
   );

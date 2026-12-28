@@ -51,12 +51,12 @@ export default function StudyPanelShell({
                 <Tabs.List
                     loop
                     aria-label="Study tools"
-                    className="relative grid min-w-max rounded-2xl border border-border bg-surface-hover p-1"
+                    className="relative grid min-w-max rounded-lg border border-border bg-surface-hover p-1"
                     style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(5rem, 1fr))` }}
                 >
                     <span
                         aria-hidden="true"
-                        className="motion-sidebar pointer-events-none absolute inset-y-1 left-1 rounded-xl border border-border bg-surface shadow-sm"
+                        className="motion-sidebar pointer-events-none absolute inset-y-1 left-1 rounded-md border border-border bg-surface shadow-[0_1px_2px_rgba(17,17,19,0.04)] dark:shadow-none"
                         style={{
                             width: `calc((100% - 0.5rem) / ${tabs.length})`,
                             transform: `translateX(${activeIndex * 100}%)`,
@@ -68,12 +68,12 @@ export default function StudyPanelShell({
                             <Tabs.Trigger
                                 key={tab.value}
                                 value={tab.value}
-                                className="motion-hover relative z-10 flex flex-col items-center justify-center gap-1 rounded-xl px-2 py-2.5 text-sm font-bold text-muted data-[state=active]:text-primary sm:flex-row sm:gap-2"
+                                className="motion-hover relative z-10 flex flex-col items-center justify-center gap-1 rounded-md px-2.5 py-2 text-sm font-medium text-muted data-[state=active]:text-foreground sm:flex-row sm:gap-2"
                             >
-                                <Icon size={15} aria-hidden="true" className="shrink-0" />
+                                <Icon size={14} strokeWidth={1.5} aria-hidden="true" className="shrink-0" />
                                 <span className="truncate">{tab.label}</span>
                                 {tab.meta && (
-                                    <span className="text-xs font-semibold text-muted">{tab.meta}</span>
+                                    <span className="font-mono text-xs text-subtle tabular-nums">{tab.meta}</span>
                                 )}
                             </Tabs.Trigger>
                         );

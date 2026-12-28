@@ -224,7 +224,7 @@ export const SUBJECT_THEMES: SubjectTheme[] = [
 ];
 
 const THEMES_BY_KEY = new Map(SUBJECT_THEMES.map(theme => [theme.key, theme]));
-export const DEFAULT_THEME = SUBJECT_THEMES[0];
+export const DEFAULT_THEME = SUBJECT_THEMES[SUBJECT_THEMES.length - 1];
 
 // ---------------------------------------------------------------------------
 // Icons
@@ -451,7 +451,7 @@ const ICON_KEYWORDS: [string, string][] = [
 ];
 
 const LEGACY_COLOR_TO_THEME: Record<string, string> = {
-  "text-primary": "indigo",
+  "text-primary": "slate",
   "text-success": "emerald",
   "text-warning": "amber",
   "text-destructive": "rose",

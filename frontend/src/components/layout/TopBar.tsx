@@ -24,14 +24,14 @@ const SearchTrigger = forwardRef<HTMLButtonElement, { onOpen: () => void; isMac:
       type="button"
       onClick={onOpen}
       aria-haspopup="dialog"
-      className="motion-hover motion-active flex h-9 w-full items-center justify-between gap-2 rounded-full border border-border bg-surface-hover px-3 text-left text-muted shadow-sm hover:bg-surface hover:text-foreground md:h-10 md:max-w-md md:rounded-xl lg:max-w-xl"
+      className="motion-hover motion-active flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface-hover px-3 text-left text-muted hover:bg-surface hover:text-foreground md:h-9 md:max-w-md lg:max-w-xl"
       {...props}
     >
       <span className="flex min-w-0 items-center gap-2">
         <Search size={17} aria-hidden="true" />
-        <span className="truncate text-sm font-semibold">Search...</span>
+        <span className="truncate text-sm font-medium">Search</span>
       </span>
-      <kbd className="hidden shrink-0 rounded-lg border border-border bg-surface px-2 py-1 font-mono text-xs font-bold text-muted shadow-sm md:inline-flex">
+      <kbd className="hidden shrink-0 rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono text-xs font-normal text-subtle md:inline-flex">
         {isMac ? "⌘K" : "Ctrl K"}
       </kbd>
     </button>
@@ -77,8 +77,8 @@ export const TopBar = () => {
   }, []);
 
   return (
-    <header className="sticky top-0 z-40 border-b border-border bg-surface/90 backdrop-blur-xl">
-      <div className="mx-auto flex min-h-14 w-full max-w-[1600px] items-center gap-2 px-2 py-2 md:min-h-16 md:gap-4 md:px-6 md:py-0">
+    <header className="sticky top-0 z-40 border-b border-border bg-surface">
+      <div className="mx-auto flex min-h-14 w-full max-w-[1440px] items-center gap-2 px-3 py-2 md:min-h-[60px] md:gap-4 md:px-6 md:py-0">
 
         <div className="flex shrink-0 items-center">
           <button
@@ -86,22 +86,22 @@ export const TopBar = () => {
             aria-label={sidebarCollapsed ? "Open sidebar" : "Close sidebar"}
             title={sidebarCollapsed ? "Open sidebar" : "Close sidebar"}
             onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-            className="group flex items-center gap-2.5 rounded-xl p-0.5 text-left sm:gap-3"
+            className="group flex items-center gap-2.5 rounded-lg p-0.5 text-left"
           >
-            <span className="relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-xl shadow-sm transition-transform duration-200 group-hover:scale-105 md:size-11">
+            <span className="relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border">
               <img
                 src="/mascot/revize-header-mark.svg"
                 alt=""
                 aria-hidden="true"
-                className="size-full object-contain transition-opacity duration-200 group-hover:opacity-15"
+                className="size-full object-contain transition-opacity duration-150 group-hover:opacity-15"
               />
-              <span className="absolute inset-0 flex items-center justify-center rounded-xl bg-surface-hover/80 text-foreground opacity-0 transition-opacity duration-200 group-hover:opacity-100">
-                {sidebarCollapsed ? <PanelLeft size={20} /> : <PanelLeftClose size={20} />}
+              <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-surface-hover text-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+                {sidebarCollapsed ? <PanelLeft size={18} strokeWidth={1.5} /> : <PanelLeftClose size={18} strokeWidth={1.5} />}
               </span>
             </span>
-            <span className="relative hidden h-10 w-[118px] leading-none sm:block md:w-[130px]">
+            <span className="relative hidden h-9 w-[112px] leading-none sm:block md:w-[120px]">
               <span
-                className="absolute top-1/2 inline-flex -translate-y-1/2 items-baseline text-3xl leading-none font-extrabold tracking-tight whitespace-nowrap text-[var(--brand-wordmark)] transition-opacity duration-200 group-hover:opacity-0 md:text-[26px]"
+                className="absolute top-1/2 inline-flex -translate-y-1/2 items-baseline text-3xl leading-none font-semibold tracking-tight whitespace-nowrap text-[var(--brand-wordmark)] transition-opacity duration-150 group-hover:opacity-0 md:text-[22px]"
               >
                 <span aria-hidden="true">Rev</span>
                 <svg
@@ -130,7 +130,7 @@ export const TopBar = () => {
                 <span aria-hidden="true">ze</span>
                 <span className="sr-only">Revize</span>
               </span>
-              <span className="absolute top-1/2 -translate-y-1/2 whitespace-nowrap text-sm font-extrabold tracking-tight text-muted opacity-0 transition-opacity duration-200 group-hover:opacity-100">
+              <span className="absolute top-1/2 -translate-y-1/2 whitespace-nowrap text-sm font-medium text-muted opacity-0 transition-opacity duration-150 group-hover:opacity-100">
                 {sidebarCollapsed ? "Open sidebar" : "Close sidebar"}
               </span>
             </span>
@@ -144,8 +144,8 @@ export const TopBar = () => {
         </div>
 
         <div className="flex shrink-0 items-center gap-2">
-          <button aria-label="Toggle theme" onClick={toggleTheme} className="motion-hover motion-active hidden size-9 items-center justify-center rounded-xl border border-border text-foreground hover:bg-surface-hover md:flex">
-            {mounted ? (isDarkMode ? <Sun size={18} /> : <Moon size={18} />) : <Moon size={18} className="text-muted opacity-50" />}
+          <button aria-label="Toggle theme" onClick={toggleTheme} className="motion-hover motion-active hidden size-9 items-center justify-center rounded-lg border border-border text-muted hover:bg-surface-hover hover:text-foreground md:flex">
+            {mounted ? (isDarkMode ? <Sun size={16} strokeWidth={1.5} /> : <Moon size={16} strokeWidth={1.5} />) : <Moon size={16} strokeWidth={1.5} className="text-subtle" />}
           </button>
 
           {(isAdmin || isStudent) && (
@@ -155,11 +155,11 @@ export const TopBar = () => {
                 aria-haspopup="dialog"
                 aria-expanded={showNotifications}
                 onClick={() => setShowNotifications(!showNotifications)}
-                className="relative flex size-9 items-center justify-center rounded-xl border border-border transition-colors hover:bg-surface-hover"
+                className="motion-hover relative flex size-9 items-center justify-center rounded-lg border border-border text-muted hover:bg-surface-hover hover:text-foreground"
               >
-                <Bell size={18} className="text-muted" aria-hidden="true" />
+                <Bell size={16} strokeWidth={1.5} aria-hidden="true" />
                 {unreadCount > 0 && (
-                  <span aria-hidden="true" className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-destructive text-xs font-bold text-white shadow-sm ring-2 ring-surface">
+                  <span aria-hidden="true" className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-ribbon font-mono text-[10px] font-medium text-ribbon-foreground ring-2 ring-surface tabular-nums">
                     {unreadCount > 9 ? "9+" : unreadCount}
                   </span>
                 )}
@@ -172,16 +172,16 @@ export const TopBar = () => {
                       role="dialog"
                       aria-label="Notifications"
                       aria-modal="false"
-                      className="animate-in slide-in-from-top-2 motion-dropdown absolute top-12 -right-2 z-50 w-[320px] max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-surface shadow-2xl sm:right-0 sm:w-80"
+                      className="animate-in slide-in-from-top-2 motion-dropdown absolute top-11 -right-2 z-50 w-[320px] max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-surface shadow-[0_8px_24px_rgba(17,17,19,0.08)] sm:right-0 sm:w-80"
                     >
-                      <div className="flex items-center justify-between border-b border-border p-3">
-                        <p className="text-xs font-bold tracking-wider text-muted uppercase">Notifications</p>
+                      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                        <p className="text-sm font-medium text-foreground">Notifications</p>
                         <div className="flex items-center gap-2">
                           {notifications.some((n) => n.is_read) && (
                             <button
                               aria-label="Clear read notifications"
                               onClick={async () => {
-                                if (window.confirm("Are you sure you want to clear all read notifications?")) {
+                                if (window.confirm("Clear all read notifications?")) {
                                   const { data: sess } = await supabase.auth.getSession();
                                   if (sess?.session?.user) {
                                     const { error } = await supabase.from('notifications').delete().eq('user_id', sess.session.user.id).eq('is_read', true);
@@ -189,23 +189,23 @@ export const TopBar = () => {
                                   }
                                 }
                               }}
-                              className="text-xs font-bold tracking-[0.06em] text-destructive transition-opacity hover:opacity-80"
-                            >Clear Read</button>
+                              className="text-xs font-medium text-destructive transition-opacity hover:opacity-80"
+                            >Clear read</button>
                           )}
-                          {unreadCount > 0 && <span className="rounded-full bg-accent px-2 py-0.5 text-xs font-bold tracking-[0.06em] text-primary">{unreadCount} New</span>}
+                          {unreadCount > 0 && <span className="font-mono text-xs text-ribbon-text tabular-nums">{unreadCount} new</span>}
                         </div>
                       </div>
                       <div className="max-h-80 space-y-1 overflow-y-auto p-2">
                         {notifications.length === 0 ? (
-                          <p className="p-4 text-center text-xs text-muted">You&apos;re all caught up!</p>
+                          <p className="p-4 text-center text-sm text-muted">You are all caught up</p>
                         ) : (
                           notifications.map((notif) => (
-                            <div key={notif.id} onClick={() => handleMarkAsRead(notif.id, notif.is_read ?? false)} className={`flex cursor-pointer flex-col gap-1 rounded-xl p-3 transition-colors hover:bg-surface-hover ${!notif.is_read ? "bg-accent/50" : ""}`}>
-                              <div className="flex items-start justify-between">
-                                <p className={`text-xs ${!notif.is_read ? "font-bold text-foreground" : "font-semibold text-muted"}`}>{notif.title}</p>
-                                {!notif.is_read ? <span className="mt-1 size-2 shrink-0 rounded-full bg-primary" /> : <CheckCheck size={12} className="mt-0.5 shrink-0 text-success" />}
+                            <div key={notif.id} onClick={() => handleMarkAsRead(notif.id, notif.is_read ?? false)} className={`flex cursor-pointer flex-col gap-1 rounded-lg p-3 transition-colors hover:bg-surface-hover ${!notif.is_read ? "bg-accent" : ""}`}>
+                              <div className="flex items-start justify-between gap-2">
+                                <p className={`text-sm ${!notif.is_read ? "font-medium text-foreground" : "text-muted"}`}>{notif.title}</p>
+                                {!notif.is_read ? <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-ribbon" /> : <CheckCheck size={14} strokeWidth={1.5} className="mt-0.5 shrink-0 text-subtle" />}
                               </div>
-                              <p className="text-xs leading-tight text-muted">{notif.message}</p>
+                              <p className="text-xs leading-relaxed text-muted">{notif.message}</p>
                             </div>
                           ))
                         )}
@@ -218,7 +218,7 @@ export const TopBar = () => {
           )}
 
           {(isAdmin || isStudent) ? (
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5">
               <DiscoveryTooltip featureKey="upload_button" text="Share your notes and help others" side="bottom" align="end">
                 <button
                   aria-label="Upload a document"
@@ -229,9 +229,9 @@ export const TopBar = () => {
                       setShowProfileGate(true);
                     }
                   }}
-                  className="motion-hover motion-active flex h-9 items-center gap-2 rounded-full bg-primary px-3 text-xs font-bold text-primary-foreground hover:opacity-90 sm:rounded-xl sm:px-4"
+                  className="motion-hover motion-active flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 sm:px-3.5"
                 >
-                  <Plus size={14} aria-hidden="true" /> <span>Upload</span>
+                  <Plus size={15} strokeWidth={1.75} aria-hidden="true" /> <span>Upload</span>
                 </button>
               </DiscoveryTooltip>
               <div className="hidden sm:block">
@@ -243,9 +243,9 @@ export const TopBar = () => {
               <button
                 aria-label="Upload a document"
                 onClick={() => openAuthPrompt("upload")}
-                className="motion-hover motion-active flex h-9 items-center gap-2 rounded-full bg-primary px-3 text-xs font-bold text-primary-foreground shadow-sm hover:opacity-90 sm:rounded-xl sm:px-4"
+                className="motion-hover motion-active flex h-9 items-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:opacity-90 sm:px-3.5"
               >
-                <Plus size={14} aria-hidden="true" /> <span>Upload</span>
+                <Plus size={15} strokeWidth={1.75} aria-hidden="true" /> <span>Upload</span>
               </button>
             </DiscoveryTooltip>
           )}

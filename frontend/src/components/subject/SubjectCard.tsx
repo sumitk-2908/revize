@@ -53,23 +53,23 @@ export default function SubjectCard({
   };
 
   const titleClass = [
-    "font-bold tracking-tight",
+    "font-medium leading-snug tracking-[-0.01em]",
     layout === "spotlight" || isWide ? "text-xl" : "text-base",
     isInverted ? "" : "text-foreground",
   ].join(" ");
 
   const iconTile = (
     <div
-      className={`flex items-center justify-center rounded-xl transition-transform group-hover:scale-110 ${isWide ? "size-14 shrink-0" : "size-12"
-        } ${isInverted ? "bg-white/20 text-current" : `${theme.iconBg} ${theme.icon}`}`}
+      className={`flex items-center justify-center rounded-lg ${isWide ? "size-11 shrink-0" : "size-10"
+        } ${isInverted ? "bg-white/15 text-current" : `${theme.iconBg} ${theme.icon}`}`}
     >
-      <Icon size={isWide ? 28 : 24} />
+      <Icon size={isWide ? 20 : 18} strokeWidth={1.5} />
     </div>
   );
 
   const badgePill = badge ? (
     <span
-      className={`inline-flex shrink-0 items-center rounded-full px-2.5 py-0.5 text-xs font-bold tracking-wide ${isInverted ? "bg-white/20 text-current" : `${theme.fill} ${theme.onFill}`
+      className={`inline-flex shrink-0 items-center rounded-md px-2 py-0.5 text-xs font-medium ${isInverted ? "bg-white/20 text-current" : `${theme.fill} ${theme.onFill}`
         }`}
     >
       {badge}
@@ -79,23 +79,21 @@ export default function SubjectCard({
   const countPill =
     count > 0 ? (
       <div
-        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold ${isInverted ? "bg-white/20 text-current" : theme.pill
+        className={`inline-flex items-center gap-1.5 font-mono text-xs tabular-nums ${isInverted ? "text-current opacity-90" : "text-subtle"
           }`}
       >
-        <FileText size={14} />
+        <FileText size={13} strokeWidth={1.5} aria-hidden="true" />
         <span>
-          {count} resource{count !== 1 ? "s" : ""}
+          {count} {count === 1 ? "file" : "files"}
         </span>
       </div>
     ) : (
       <div
-        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ${isInverted
-          ? "bg-white/10 text-current opacity-80"
-          : "border border-border/40 bg-background/50 text-muted"
+        className={`inline-flex items-center gap-1.5 font-mono text-xs ${isInverted ? "text-current opacity-75" : "text-subtle"
           }`}
       >
-        <div className={`size-1.5 rounded-full ${isInverted ? "bg-current" : "bg-muted/50"}`} />
-        <span>No resources yet</span>
+        <div className="size-1.5 rounded-full bg-current opacity-50" />
+        <span>Empty</span>
       </div>
     );
 
@@ -107,7 +105,7 @@ export default function SubjectCard({
       // The icon sits on the band; the title always clears it, so it stays readable.
       <>
         <div
-          className={`flex items-center justify-center rounded-xl bg-white/25 text-white backdrop-blur-sm transition-transform group-hover:scale-110 ${isWide ? "size-14" : "size-12"
+          className={`flex items-center justify-center rounded-lg bg-white/25 text-white backdrop-blur-sm ${isWide ? "size-11" : "size-10"
             }`}
         >
           <Icon size={isWide ? 28 : 24} />
@@ -147,9 +145,9 @@ export default function SubjectCard({
       {layout === "spotlight" && (
         <div
           aria-hidden
-          className={`pointer-events-none absolute -right-6 -bottom-8 opacity-10 transition-transform duration-500 group-hover:scale-110 ${theme.icon}`}
+          className={`pointer-events-none absolute -right-6 -bottom-8 opacity-[0.07] ${theme.icon}`}
         >
-          <Icon size={132} strokeWidth={1.25} />
+          <Icon size={128} strokeWidth={1.25} />
         </div>
       )}
 
@@ -172,7 +170,7 @@ export default function SubjectCard({
     </>
   );
 
-  const className = `group motion-hover motion-active relative flex w-full flex-col overflow-hidden rounded-2xl text-left shadow-sm transition-all duration-150 hover:-translate-y-1 hover:shadow-md ${shell[layout]}`;
+  const className = `group motion-hover motion-active relative flex w-full flex-col overflow-hidden rounded-xl text-left shadow-[0_1px_2px_rgba(17,17,19,0.04)] hover:border-border-strong dark:shadow-none ${shell[layout]}`;
 
   if (!href) {
     return (

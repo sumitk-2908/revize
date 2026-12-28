@@ -1,18 +1,28 @@
 import type { Metadata, Viewport } from "next";
-import { Geist, Geist_Mono, Plus_Jakarta_Sans } from "next/font/google";
+import { Geist_Mono, Instrument_Sans, Newsreader } from "next/font/google";
 import Script from "next/script";
 import ClientLayout from "./ClientLayout";
 import "./globals.css";
 import QueryProvider from "./context/QueryProvider";
 
-const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
-const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
-const jakarta = Plus_Jakarta_Sans({ variable: "--font-jakarta", subsets: ["latin"], display: "swap" });
+const newsreader = Newsreader({
+  variable: "--font-newsreader",
+  subsets: ["latin"],
+  weight: ["400", "500"],
+  display: "swap",
+});
+const instrumentSans = Instrument_Sans({
+  variable: "--font-instrument",
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  display: "swap",
+});
+const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"], display: "swap" });
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#FAFAF9" },
-    { media: "(prefers-color-scheme: dark)", color: "#111827" },
+    { media: "(prefers-color-scheme: light)", color: "#f7f7f8" },
+    { media: "(prefers-color-scheme: dark)", color: "#0c0c0e" },
   ],
   width: "device-width",
   initialScale: 1,
@@ -26,7 +36,7 @@ export const metadata: Metadata = {
     template: "%s | Revize",
     default: "Revize",
   },
-  description: "Revize — Your Study Companion for Notes, PYQs & More",
+  description: "Course notes, previous-year papers, syllabi, and tutorial sheets for engineering students.",
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
@@ -52,7 +62,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "Revize",
-    description: "Revize — Your Study Companion for Notes, PYQs & More",
+    description: "Course notes, previous-year papers, syllabi, and tutorial sheets for engineering students.",
     images: ["/mascot/revize-icon-512.svg"],
   },
   icons: {
@@ -64,7 +74,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${jakarta.variable} ${geistSans.variable} ${geistMono.variable} bg-background`}>
+    <html lang="en" suppressHydrationWarning className={`${newsreader.variable} ${instrumentSans.variable} ${geistMono.variable} bg-background`}>
       <head>
         <Script id="theme-init" strategy="beforeInteractive">
           {`

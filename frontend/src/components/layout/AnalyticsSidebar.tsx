@@ -82,8 +82,8 @@ export const AnalyticsSidebar = () => {
             {!sidebarCollapsed && isOpen && (
                 <div className="space-y-6">
                     <section aria-labelledby="analytics-stats-heading">
-                        <p id="analytics-stats-heading" className="px-3 pb-2 text-xs font-bold tracking-[0.06em] text-muted uppercase">Public impact</p>
-                        <div className="space-y-2 rounded-2xl border border-border bg-surface p-3">
+                        <p id="analytics-stats-heading" className="px-3 pb-2 text-xs font-medium text-subtle">Public impact</p>
+                        <div className="space-y-2 rounded-xl border border-border bg-surface p-3">
                             <AnalyticsStat icon={Eye} label="Views" value={stats.views} loading={loading} />
                             <AnalyticsStat icon={Download} label="Downloads" value={stats.downloads} loading={loading} />
                             <AnalyticsStat icon={FileUp} label="Public uploads" value={stats.uploads} loading={loading} />
@@ -91,11 +91,11 @@ export const AnalyticsSidebar = () => {
                     </section>
 
                     <section aria-labelledby="analytics-trending-heading">
-                        <div className="mb-2 flex items-center gap-2 px-3 text-primary">
-                            <TrendingUp size={13} />
-                            <p id="analytics-trending-heading" className="text-xs font-bold tracking-[0.06em] uppercase">Trending now</p>
+                        <div className="mb-2 flex items-center gap-2 px-3 text-subtle">
+                            <TrendingUp size={13} strokeWidth={1.5} />
+                            <p id="analytics-trending-heading" className="text-xs font-medium">Trending now</p>
                         </div>
-                        <div className="rounded-2xl border border-border bg-surface p-3">
+                        <div className="rounded-xl border border-border bg-surface p-3">
                             {loading ? (
                                 <div className="animate-pulse space-y-3">
                                     {Array.from({ length: 3 }).map((_, index) => <div key={index} className="h-4 rounded bg-surface-hover" />)}
@@ -104,12 +104,15 @@ export const AnalyticsSidebar = () => {
                                 <div className="space-y-2.5">
                                     {trendingDocs.map((doc, index) => (
                                         <Link key={doc.id} href={documentHref(doc)} className="group block text-xs">
-                                            <p className="truncate font-bold text-foreground transition-colors group-hover:text-primary">{index + 1}. {doc.title}</p>
+                                            <p className="truncate font-medium text-foreground transition-colors group-hover:underline">
+                                                <span className="mr-1.5 font-mono text-subtle tabular-nums">{String(index + 1).padStart(2, "0")}</span>
+                                                {doc.title}
+                                            </p>
                                         </Link>
                                     ))}
                                 </div>
                             ) : (
-                                <p className="text-xs font-medium text-muted">Trending resources will appear here.</p>
+                                <p className="text-xs text-muted">Trending resources will appear here.</p>
                             )}
                         </div>
                     </section>
@@ -124,7 +127,7 @@ function AnalyticsStat({ icon: Icon, label, value, loading }: { icon: typeof Eye
         <div className="flex items-center gap-3 rounded-xl px-2 py-2">
             <Icon size={16} className="shrink-0 text-primary" />
             <span className="text-xs font-semibold text-muted">{label}</span>
-            <span className="ml-auto text-sm font-extrabold tabular-nums text-foreground">{loading ? "—" : value.toLocaleString()}</span>
+            <span className="ml-auto font-mono text-sm font-medium text-foreground tabular-nums">{loading ? "—" : value.toLocaleString()}</span>
         </div>
     );
 }

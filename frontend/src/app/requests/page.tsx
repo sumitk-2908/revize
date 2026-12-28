@@ -95,26 +95,19 @@ function RequestsBoard() {
 
   return (
     <div className="animate-fade-up mx-auto w-full max-w-4xl space-y-6">
-      <div className="flex flex-col gap-4 rounded-3xl border border-primary/20 bg-primary/5 p-6 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-4">
-          <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-            <ClipboardList size={24} aria-hidden="true" />
-          </div>
-          <div>
-            <h1 className="text-3xl font-extrabold tracking-tight text-foreground">Resource Requests</h1>
-            <p className="mt-1 text-sm font-semibold tracking-wider text-primary">
-              What students are still missing
-            </p>
-          </div>
+      <header className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <h1 className="font-display text-4xl font-normal tracking-[-0.02em] text-foreground">Resource requests</h1>
+          <p className="mt-1 text-base text-muted">Missing notes, papers, and tutorials requested by students</p>
         </div>
         <button
           type="button"
           onClick={openRequestForm}
-          className="motion-hover motion-active flex shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-bold text-primary-foreground hover:opacity-90"
+          className="motion-hover motion-active flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
         >
-          <Plus size={15} aria-hidden="true" /> Request a Resource
+          <Plus size={15} strokeWidth={1.75} aria-hidden="true" /> Request resource
         </button>
-      </div>
+      </header>
 
       <RequestFilters
         subjects={subjects}
@@ -146,9 +139,9 @@ function RequestsBoard() {
               <button
                 type="button"
                 onClick={openRequestForm}
-                className="motion-hover motion-active inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:opacity-90"
+                className="motion-hover motion-active inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
               >
-                <Plus size={15} aria-hidden="true" /> Request a Resource
+                <Plus size={15} strokeWidth={1.75} aria-hidden="true" /> Request resource
               </button>
             ) : undefined
           }

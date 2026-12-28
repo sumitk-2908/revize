@@ -209,7 +209,7 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
       label: "Continue Studying",
       description: isSignedIn ? "Resume your study workspace" : "Sign in to resume your study workspace",
       section: "Quick Actions",
-      icon: <Clock size={16} className="text-primary" aria-hidden="true" />,
+      icon: <Clock size={16} strokeWidth={1.5} className="text-subtle" aria-hidden="true" />,
       action: () => isSignedIn ? navigateTo("/continue-studying") : (closePalette(), openAuthPrompt("continueStudying")),
     },
     {
@@ -217,7 +217,7 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
       label: "Bookmarks",
       description: isSignedIn ? "Open saved resources" : "Sign in to view saved resources",
       section: "Quick Actions",
-      icon: <Bookmark size={16} className="text-warning" aria-hidden="true" />,
+      icon: <Bookmark size={16} strokeWidth={1.5} className="text-subtle" aria-hidden="true" />,
       action: () => isSignedIn ? navigateTo("/bookmarks") : (closePalette(), openAuthPrompt("sidebarBookmark")),
     },
     {
@@ -225,7 +225,7 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
       label: "Upload",
       description: "Upload notes, PYQs, or syllabus PDFs",
       section: "Quick Actions",
-      icon: <Upload size={16} className="text-success" aria-hidden="true" />,
+      icon: <Upload size={16} strokeWidth={1.5} className="text-subtle" aria-hidden="true" />,
       action: () => { closePalette(); requestUploadPrompt(); },
     },
     {
@@ -233,7 +233,7 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
       label: "Profile",
       description: isSignedIn ? "Open your profile" : "Sign in to manage your profile",
       section: "Quick Actions",
-      icon: <User size={16} className="text-primary" aria-hidden="true" />,
+      icon: <User size={16} strokeWidth={1.5} className="text-subtle" aria-hidden="true" />,
       action: () => isSignedIn ? navigateTo("/profile") : (closePalette(), openAuthPrompt("profile")),
     },
   ], [closePalette, openAuthPrompt, isSignedIn, navigateTo]);
@@ -356,7 +356,7 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
         <Dialog.Overlay className="motion-modal data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-[100] bg-black/45 backdrop-blur-sm" />
         <Dialog.Content
           aria-describedby="command-palette-description"
-          className="motion-modal data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-top-4 data-[state=open]:slide-in-from-top-4 fixed top-20 left-[50%] z-[100] w-[calc(100vw-1.5rem)] max-w-2xl translate-x-[-50%] overflow-hidden rounded-3xl border border-border bg-surface shadow-2xl sm:top-[14vh]"
+          className="motion-modal data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-top-4 data-[state=open]:slide-in-from-top-4 fixed top-20 left-[50%] z-[100] w-[calc(100vw-1.5rem)] max-w-2xl translate-x-[-50%] overflow-hidden rounded-2xl border border-border bg-surface shadow-[0_8px_24px_rgba(17,17,19,0.12)] sm:top-[14vh]"
         >
           <Dialog.Title className="sr-only">Command Palette</Dialog.Title>
           <p id="command-palette-description" className="sr-only">
@@ -382,8 +382,8 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
                 aria-expanded="true"
                 aria-controls="command-palette-results"
                 aria-activedescendant={items[selectedIndex]?.id}
-                placeholder="Search documents, subjects, modules, actions..."
-                className="h-10 min-w-0 flex-1 bg-transparent text-lg font-semibold text-foreground outline-none placeholder:text-muted"
+                placeholder="Search"
+                className="h-10 min-w-0 flex-1 bg-transparent text-lg font-medium text-foreground outline-none placeholder:text-subtle"
               />
               {hybridAvailable && (
                 <button
@@ -431,7 +431,7 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
               {Object.entries(groupedItems).map(([section, sectionItems]) => (
                 <div key={section} className="py-1">
                   <div className="flex items-center justify-between px-3 py-2">
-                    <p className="text-xs font-bold tracking-[0.06em] text-muted uppercase">{section}</p>
+                    <p className="text-xs font-medium text-subtle">{section}</p>
                     {section === "Recent" && (
                       <button
                         type="button"

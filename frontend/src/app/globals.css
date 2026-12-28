@@ -13,65 +13,78 @@
 }
 
 :root {
-  /* Light Theme (Zinc neutral palette) */
+  /* Carbon & Vermilion — Light Theme (Crisp Graphite Paper) */
   --background: #f7f7f8;
-  --foreground: #09090b;
+  --foreground: #111113;
   --surface: #ffffff;
-  --surface-hover: #f4f4f5;
-  --border: #e4e4e7;
-  --muted: #52525b;
+  --surface-hover: #efeff1;
+  --border: #d4d4d8;
+  --border-hairline: #e6e6e9;
+  --muted: #4f4f56;
+  --subtle: #64646d;
 
-  /* Primary brand accent (Strict Indigo-500) */
-  --primary: #4f46e5;
+  /* Primary monochrome action */
+  --primary: #111113;
   --primary-foreground: #ffffff;
-  --accent: #eef2ff;
+  --accent: #ececef;
 
-  /* Revize identity — readable against light surfaces */
-  --brand-teal: #075968;
-  --brand-wordmark: #075968;
-  --brand-ribbon: #d94f3d;
+  /* Signature Vermilion ribbon (bookmark, streak, mascot dot) */
+  --ribbon: #c23b0d;
+  --ribbon-text: #c23b0d;
+  --ribbon-foreground: #ffffff;
+
+  /* Revize identity */
+  --brand-teal: #111113;
+  --brand-wordmark: #111113;
+  --brand-ribbon: #c23b0d;
   --brand-ribbon-cut: #ffffff;
-  --brand-gold-start: #9a681b;
-  --brand-gold-mid: #b87916;
-  --brand-gold-end: #80500f;
+  --brand-gold-start: #935205;
+  --brand-gold-mid: #c23b0d;
+  --brand-gold-end: #7c4104;
 
-  /* Retained Semantic Tokens & structural variables */
-  --success: #10b981;
-  --warning: #f59e0b;
-  --destructive: #ef4444;
+  /* Semantic tokens (WCAG AA >= 4.5:1) */
+  --success: #157347;
+  --warning: #935205;
+  --destructive: #b42318;
   --destructive-foreground: #ffffff;
   --radius: 0.5rem;
-  /* Standardized to 8px for general UI */
 }
 
 .dark {
-  /* Dark Theme (Product-y dark mode tones) */
-  --background: #0a0a0b;
-  --foreground: #fafafa;
-  --surface: #111113;
-  --surface-hover: #18181b;
-  --border: #27272a;
-  --muted: #a1a1aa;
+  /* Carbon & Vermilion — Dark Theme (Obsidian Carbon) */
+  --background: #0c0c0e;
+  --foreground: #f4f4f5;
+  --surface: #141417;
+  --surface-hover: #1d1d21;
+  --border: #34343b;
+  --border-hairline: #25252b;
+  --muted: #b2b2bc;
+  --subtle: #8f8f9c;
 
-  /* Adjusted Indigo for dark mode contrast */
-  --primary: #818cf8;
-  --primary-foreground: #09090b;
-  --accent: #312e81;
+  /* Primary high-contrast off-white action */
+  --primary: #f4f4f5;
+  --primary-foreground: #0c0c0e;
+  --accent: #232329;
 
-  /* Revize identity — warm cream wordmark & coral ribbon bookmark */
-  --brand-teal: #075968;
-  --brand-wordmark: #f4f1ea;
-  --brand-ribbon: #f07b67;
-  --brand-ribbon-cut: #111113;
-  --brand-gold-start: #f2d58a;
-  --brand-gold-mid: #c9912e;
-  --brand-gold-end: #f0ce7a;
+  /* Signature Vermilion ribbon */
+  --ribbon: #ee5a2a;
+  --ribbon-text: #ff7a52;
+  --ribbon-foreground: #0c0c0e;
 
-  /* Semantic adjustments for dark contrast */
-  --success: #34d399;
+  /* Revize identity */
+  --brand-teal: #2d2d34;
+  --brand-wordmark: #f4f4f5;
+  --brand-ribbon: #ee5a2a;
+  --brand-ribbon-cut: #141417;
+  --brand-gold-start: #fbbf24;
+  --brand-gold-mid: #ee5a2a;
+  --brand-gold-end: #f59e0b;
+
+  /* Semantic tokens */
+  --success: #4ade80;
   --warning: #fbbf24;
   --destructive: #f87171;
-  --destructive-foreground: #0a0a0b;
+  --destructive-foreground: #0c0c0e;
 }
 
 @theme inline {
@@ -79,50 +92,44 @@
   --color-foreground: var(--foreground);
   --color-surface: var(--surface);
   --color-surface-hover: var(--surface-hover);
-  --color-border: var(--border);
+  --color-border: var(--border-hairline);
+  --color-border-strong: var(--border);
   --color-muted: var(--muted);
+  --color-subtle: var(--subtle);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-accent: var(--accent);
+  --color-ribbon: var(--ribbon);
+  --color-ribbon-text: var(--ribbon-text);
+  --color-ribbon-foreground: var(--ribbon-foreground);
 
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
 
-  /*
-   * STRICT TYPOGRAPHY SCALE LOCK 
-   * Maps standard classes to the 11/12/13/14/16/20/24/32px scale 
-   */
+  /* Preserved scale mapping so existing pages stay properly sized */
   --text-xs: 11px;
-  /* Micro labels, badges, helper text */
   --text-sm: 12px;
-  /* Metadata, timestamps, secondary labels */
   --text-base: 13px;
-  /* Standard UI text, secondary body */
   --text-lg: 14px;
-  /* Primary body text, inputs */
   --text-xl: 16px;
-  /* Card titles, modal headers */
   --text-2xl: 20px;
-  /* Section titles, sub-headers */
   --text-3xl: 24px;
-  /* Small page titles */
   --text-4xl: 32px;
-  /* Large page titles, hero text */
 
-  /* Locked line heights to maintain strict vertical rhythm */
-  --text-xs--line-height: 1.2;
+  --text-xs--line-height: 1.25;
   --text-sm--line-height: 1.4;
   --text-base--line-height: 1.5;
   --text-lg--line-height: 1.5;
-  --text-xl--line-height: 1.4;
-  --text-2xl--line-height: 1.3;
-  --text-3xl--line-height: 1.2;
-  --text-4xl--line-height: 1.1;
+  --text-xl--line-height: 1.35;
+  --text-2xl--line-height: 1.25;
+  --text-3xl--line-height: 1.15;
+  --text-4xl--line-height: 1.08;
 
-  --font-sans: var(--font-jakarta), var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-newsreader), Georgia, Cambria, serif;
+  --font-sans: var(--font-instrument), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
   --radius: var(--radius);
 }
 
@@ -185,67 +192,67 @@ body {
 
   /* Global Token for Premium Easing */
   .ease-premium {
-    transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1) !important;
-    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1) !important;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
 
-  /* 1. Standard Hover: Unifies colors, transforms, opacity, shadows */
+  /* 1. Standard Hover: compositor-friendly color, border, opacity, transform */
   .motion-hover {
-    transition-property: color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;
+    transition-property: color, background-color, border-color, opacity, transform;
     transition-duration: 150ms;
-    transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  /* 2. Active State: Satisfying 'press' detent effect */
+  /* 2. Active State: subtle press detent */
   .motion-active:active:not(:disabled) {
-    transition-duration: 150ms;
-    transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+    transition-duration: 120ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   /* 3. Focus State: Inputs, forms, and selections */
   .motion-focus {
-    transition-property: box-shadow, border-color, outline, background-color;
+    transition-property: border-color, background-color, box-shadow;
     transition-duration: 150ms;
-    transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   /* 4. Dropdowns/Popovers: Snappy entrances */
   .motion-dropdown {
-    animation-duration: 150ms;
-    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+    animation-duration: 180ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  /* 5. Modals/Dialogs: fade with a restrained spring-feel scale entrance */
+  /* 5. Modals/Dialogs: clean deceleration, zero bouncy overshoot */
   .motion-modal {
-    animation-duration: 200ms;
-    animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+    animation-duration: 240ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
     animation-fill-mode: both;
   }
 
   .motion-modal-static {
-    animation-duration: 200ms;
-    animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1);
+    animation-duration: 240ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
     animation-fill-mode: both;
   }
 
   .motion-sidebar-sheet {
-    animation-duration: 250ms;
-    animation-timing-function: ease-out;
+    animation-duration: 260ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
     animation-fill-mode: both;
   }
 
   /* 6. Layout Shifts: Sidebars, panel sliding */
   .motion-sidebar {
-    transition-property: width, transform, margin, padding, opacity, background-color, border-color;
-    transition-duration: 250ms;
-    transition-timing-function: ease-out;
+    transition-property: transform, opacity, background-color, border-color;
+    transition-duration: 220ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  /* 7. Broad Surface Transition: hero bands and cards that restyle wholesale */
+  /* 7. Surface Transition: cards and interactive bands */
   .premium-transition {
-    transition-property: color, background-color, border-color, fill, stroke, opacity, box-shadow, transform;
-    transition-duration: 300ms;
-    transition-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+    transition-property: color, background-color, border-color, opacity, transform;
+    transition-duration: 240ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 
@@ -315,14 +322,14 @@ body {
   background-color: var(--muted);
 }
 
-/* Sidebar-only scrollbar; the sticky shell remains outside this scroll region. */
+/* Sidebar-only scrollbar; neutral hairline style. */
 .sidebar-scroll {
   scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--color-indigo-400) 18%, transparent) transparent;
+  scrollbar-color: var(--border) transparent;
 }
 
 .sidebar-scroll:hover {
-  scrollbar-color: color-mix(in srgb, var(--color-indigo-400) 35%, transparent) transparent;
+  scrollbar-color: var(--subtle) transparent;
 }
 
 .sidebar-scroll::-webkit-scrollbar {
@@ -335,16 +342,16 @@ body {
 
 .sidebar-scroll::-webkit-scrollbar-thumb {
   border-radius: 9999px;
-  background-color: color-mix(in srgb, var(--color-indigo-400) 18%, transparent);
-  transition: background-color 150ms ease-out;
+  background-color: var(--border);
+  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .sidebar-scroll:hover::-webkit-scrollbar-thumb {
-  background-color: color-mix(in srgb, var(--color-indigo-400) 35%, transparent);
+  background-color: var(--subtle);
 }
 
 .sidebar-scroll::-webkit-scrollbar-thumb:hover {
-  background-color: var(--color-indigo-400);
+  background-color: var(--muted);
 }
 
 @media (pointer: coarse) {
@@ -785,7 +792,7 @@ body {
   -webkit-appearance: none;
   border: 0;
   border-radius: 9999px;
-  background: rgb(129 140 248);
+  background: var(--ribbon);
 }
 
 #pdf-progress-range::-moz-range-track {
@@ -798,7 +805,7 @@ body {
   height: 8px;
   border: 0;
   border-radius: 9999px;
-  background: rgb(129 140 248);
+  background: var(--ribbon);
 }
 
 @media (prefers-reduced-motion: reduce) {

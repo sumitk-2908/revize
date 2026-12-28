@@ -81,7 +81,7 @@ export default function SubjectTabs({
               id="subject-sort"
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value as any)}
-              className="appearance-none rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-bold text-foreground outline-none transition-all focus:border-primary focus:ring-1 focus:ring-primary pr-8 bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20width%3D%2224%22%20height%3D%2224%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%2F%3E%3C%2Fsvg%3E')] bg-[length:1em] bg-no-repeat bg-[right_0.5rem_center]"
+              className="motion-focus appearance-none rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground outline-none focus:border-primary pr-8 bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20width%3D%2224%22%20height%3D%2224%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%2F%3E%3C%2Fsvg%3E')] bg-[length:1em] bg-no-repeat bg-[right_0.5rem_center]"
             >
               <option value="created_at">Newest</option>
               <option value="upvotes">Most Upvoted</option>
@@ -94,8 +94,8 @@ export default function SubjectTabs({
       {showModuleGrid ? (
         <ErrorBoundary title="Course Modules could not load" message="The module grid hit an unexpected problem. Try refreshing.">
           <div className="space-y-4 pt-6">
-            <h2 className="text-xs font-extrabold tracking-wider text-muted uppercase">
-              Course Modules
+            <h2 className="text-sm font-medium text-muted">
+              Course modules
             </h2>
 
             <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
@@ -103,34 +103,33 @@ export default function SubjectTabs({
                 const count = moduleCounts[mod.module_number] || 0;
 
                 return (
-                  <ScrollReveal key={mod.id} transition={{ duration: 0.42, delay: Math.min(index * 0.05, 0.25), ease: [0.32, 0.72, 0, 1] }}>
+                  <ScrollReveal key={mod.id} transition={{ duration: 0.28, delay: Math.min(index * 0.04, 0.2), ease: [0.22, 1, 0.36, 1] }}>
                     <Link
                       href={`/subject/${subjectSlug}/module-${mod.module_number}`}
-                      className="group relative flex h-full flex-col items-start justify-between overflow-hidden rounded-2xl border border-border bg-surface p-4 text-left shadow-sm transition-all duration-150 hover:-translate-y-1 hover:shadow-md"
+                      className="group motion-hover relative flex h-full flex-col items-start justify-between overflow-hidden rounded-xl border border-border bg-surface p-4 text-left shadow-[0_1px_2px_rgba(17,17,19,0.03)] hover:border-border-strong dark:shadow-none"
                     >
-                      <div className="absolute left-0 top-0 h-1 w-full bg-primary" />
                       <div className="w-full">
-                        <div className="mb-3 flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary transition-transform group-hover:scale-110">
-                          <Layers size={21} />
+                        <div className="mb-3 flex size-9 items-center justify-center rounded-lg bg-surface-hover text-foreground">
+                          <Layers size={17} strokeWidth={1.5} />
                         </div>
-                        <h2 className="text-base font-bold tracking-tight text-foreground">
+                        <h2 className="text-base font-medium text-foreground">
                           {normalizeTitle(mod.name || `Module ${mod.module_number}`)}
                         </h2>
                         {mod.name && mod.name.trim().toLowerCase() !== `module ${mod.module_number}` && (
-                          <p className="mt-1 text-sm text-muted">Module {mod.module_number}</p>
+                          <p className="mt-1 font-mono text-xs text-subtle tabular-nums">Module {mod.module_number}</p>
                         )}
                       </div>
 
                       <div className="mt-4">
                         {count > 0 ? (
-                          <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-500/10 px-3 py-1 text-xs font-semibold text-blue-500">
-                            <FileText size={14} />
-                            <span>{count} resource{count !== 1 ? 's' : ''}</span>
+                          <div className="inline-flex items-center gap-1.5 font-mono text-xs text-subtle tabular-nums">
+                            <FileText size={13} strokeWidth={1.5} />
+                            <span>{count} {count === 1 ? "file" : "files"}</span>
                           </div>
                         ) : (
-                          <div className="inline-flex items-center gap-1.5 rounded-full border border-border/40 bg-background/50 px-3 py-1 text-xs font-medium text-muted">
-                            <div className="size-1.5 rounded-full bg-muted/50" />
-                            <span>No resources yet</span>
+                          <div className="inline-flex items-center gap-1.5 font-mono text-xs text-subtle">
+                            <div className="size-1.5 rounded-full bg-current opacity-50" />
+                            <span>Empty</span>
                           </div>
                         )}
                       </div>
@@ -144,8 +143,8 @@ export default function SubjectTabs({
       ) : (
         <div className="space-y-4 pt-6">
           {activeTab === "dashboard" && (
-            <h2 className="text-xs font-extrabold tracking-wider text-muted uppercase">
-              All Resources
+            <h2 className="text-sm font-medium text-muted">
+              All resources
             </h2>
           )}
           <ErrorBoundary

@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { BarChart2, Download, Eye, FileUp, TrendingUp } from "lucide-react";
+import { Download, Eye, FileUp, TrendingUp } from "lucide-react";
 import { supabase } from "@/app/lib/api/core";
 import { getTrendingDocuments } from "@/app/lib/api/analytics";
 import { documentHref, type SearchDocument } from "@/components/layout/utils";
@@ -55,31 +55,28 @@ function PublicAnalyticsContent() {
     }
 
     const statItems = [
-        { label: "Views", value: stats.views, icon: Eye, color: "text-primary", background: "bg-primary/10" },
-        { label: "Downloads", value: stats.downloads, icon: Download, color: "text-success", background: "bg-success/10" },
-        { label: "Public uploads", value: stats.uploads, icon: FileUp, color: "text-warning", background: "bg-warning/10" },
+        { label: "Views", value: stats.views, icon: Eye },
+        { label: "Downloads", value: stats.downloads, icon: Download },
+        { label: "Approved uploads", value: stats.uploads, icon: FileUp },
     ];
 
     return (
         <main className="animate-fade-up mx-auto w-full max-w-6xl space-y-8 pb-12">
-            <header className="border-b border-border pb-6">
-                <div className="flex items-center gap-3 text-primary">
-                    <BarChart2 size={24} aria-hidden="true" />
-                    <h1 className="text-2xl font-extrabold text-foreground">Analytics</h1>
-                </div>
-                <p className="mt-2 text-sm font-medium text-muted">Platform-wide public resource usage and current study trends.</p>
+            <header className="border-b border-border pb-5">
+                <h1 className="font-display text-4xl font-normal tracking-[-0.02em] text-foreground">Analytics</h1>
+                <p className="mt-1 text-base text-muted">Platform-wide public resource usage and current study trends</p>
             </header>
 
             <section aria-labelledby="impact-heading">
-                <h2 id="impact-heading" className="mb-4 text-lg font-extrabold text-foreground">Public impact</h2>
+                <h2 id="impact-heading" className="mb-4 text-sm font-medium text-muted">Public impact</h2>
                 <div className="grid gap-4 sm:grid-cols-3">
-                    {statItems.map(({ label, value, icon: Icon, color, background }) => (
-                        <article key={label} className="rounded-lg border border-border bg-surface p-5 shadow-sm">
-                            <div className={`flex size-9 items-center justify-center rounded-lg ${background} ${color}`}>
-                                <Icon size={18} aria-hidden="true" />
+                    {statItems.map(({ label, value, icon: Icon }) => (
+                        <article key={label} className="rounded-xl border border-border bg-surface p-5">
+                            <div className="flex items-center justify-between text-subtle">
+                                <span className="text-sm">{label}</span>
+                                <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
                             </div>
-                            <p className="mt-5 text-3xl font-extrabold tabular-nums text-foreground">{value.toLocaleString()}</p>
-                            <p className="mt-1 text-sm font-semibold text-muted">{label}</p>
+                            <p className="mt-4 text-4xl font-medium tracking-[-0.02em] tabular-nums text-foreground">{value.toLocaleString()}</p>
                         </article>
                     ))}
                 </div>
@@ -87,23 +84,23 @@ function PublicAnalyticsContent() {
 
             <section aria-labelledby="trending-heading" className="border-t border-border pt-6">
                 <div className="mb-4 flex items-center gap-2">
-                    <TrendingUp size={18} className="text-primary" aria-hidden="true" />
-                    <h2 id="trending-heading" className="text-lg font-extrabold text-foreground">Trending now</h2>
+                    <TrendingUp size={16} strokeWidth={1.5} className="text-subtle" aria-hidden="true" />
+                    <h2 id="trending-heading" className="text-sm font-medium text-muted">Trending now</h2>
                 </div>
                 {trendingDocs.length > 0 ? (
                     <div className="divide-y divide-border border-y border-border">
                         {trendingDocs.map((doc, index) => (
-                            <Link key={doc.id} href={documentHref(doc)} className="group flex items-center gap-4 px-2 py-4 hover:bg-surface-hover">
-                                <span className="w-6 text-right text-sm font-extrabold tabular-nums text-muted">{index + 1}</span>
+                            <Link key={doc.id} href={documentHref(doc)} className="group flex items-center gap-4 px-2 py-3.5 hover:bg-surface-hover">
+                                <span className="w-6 text-right font-mono text-xs tabular-nums text-subtle">{String(index + 1).padStart(2, "0")}</span>
                                 <div className="min-w-0">
-                                    <p className="truncate text-sm font-bold text-foreground group-hover:text-primary">{doc.title}</p>
-                                    <p className="mt-1 truncate text-xs font-medium text-muted">{doc.subject || "Academic resource"}</p>
+                                    <p className="truncate text-sm font-medium text-foreground group-hover:underline">{doc.title}</p>
+                                    <p className="mt-0.5 truncate text-xs text-subtle">{doc.subject || "Academic resource"}</p>
                                 </div>
                             </Link>
                         ))}
                     </div>
                 ) : (
-                    <p className="border-y border-border py-8 text-center text-sm font-medium text-muted">Trending resources will appear here.</p>
+                    <p className="border-y border-border py-8 text-center text-sm text-muted">Trending resources will appear here.</p>
                 )}
             </section>
         </main>

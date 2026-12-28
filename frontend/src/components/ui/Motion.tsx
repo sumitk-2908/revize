@@ -2,8 +2,7 @@
 
 import { motion, useReducedMotion, type HTMLMotionProps } from "framer-motion";
 
-const PAGE_EASE = "easeOut" as const;
-const REVEAL_EASE = [0.32, 0.72, 0, 1] as const;
+const EASE_OUT = [0.22, 1, 0.36, 1] as const;
 
 type MotionDivProps = HTMLMotionProps<"div">;
 
@@ -12,9 +11,9 @@ export function PageEnter({ children, ...props }: MotionDivProps) {
 
     return (
         <motion.div
-            initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+            initial={reduceMotion ? false : { opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: reduceMotion ? 0 : 0.2, ease: PAGE_EASE }}
+            transition={{ duration: reduceMotion ? 0 : 0.24, ease: EASE_OUT }}
             {...props}
         >
             {children}
@@ -27,10 +26,10 @@ export function ScrollReveal({ children, ...props }: MotionDivProps) {
 
     return (
         <motion.div
-            initial={reduceMotion ? false : { opacity: 0, y: 16 }}
+            initial={reduceMotion ? false : { opacity: 0, y: 10 }}
             whileInView={{ opacity: 1, y: 0 }}
-            viewport={{ once: true, amount: 0.18 }}
-            transition={{ duration: reduceMotion ? 0 : 0.42, ease: REVEAL_EASE }}
+            viewport={{ once: true, amount: 0.15 }}
+            transition={{ duration: reduceMotion ? 0 : 0.32, ease: EASE_OUT }}
             {...props}
         >
             {children}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import { Edit, GraduationCap, BookOpen, X, Flame, Search } from "lucide-react";
+import { Edit, GraduationCap, BookOpen, X, Search } from "lucide-react";
 import { getProfilePreferences, updateProfilePreferences } from "@/app/lib/api/profile";
 import { InlineSpinner } from "@/components/layout/SharedLayouts";
 import { useSubjects, useBranches } from "@/app/hooks/useSubjects";
@@ -151,51 +151,51 @@ export default function ProfileHeader({ user, streak }: { user: any, streak?: an
   return (
     <>
       {(!fullName || fullName === "Student") && (
-        <div className="animate-fade-up mb-4 flex flex-col items-center justify-between gap-3 rounded-2xl border border-primary/20 bg-primary/5 p-4 sm:flex-row">
-          <p className="text-center text-sm font-semibold text-foreground sm:text-left">
-            Complete your profile to unlock personalized recommendations and community recognition.
+        <div className="animate-fade-up mb-4 flex flex-col items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4 sm:flex-row">
+          <p className="text-center text-sm text-muted sm:text-left">
+            Add your branch and year to filter subjects automatically.
           </p>
           <button
             onClick={() => setIsEditModalOpen(true)}
-            className="motion-hover motion-active shrink-0 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground hover:opacity-90"
+            className="motion-hover motion-active shrink-0 rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
           >
-            Complete Profile
+            Add details
           </button>
         </div>
       )}
-      <div className="mb-4 rounded-2xl border border-border bg-surface p-5">
+      <div className="mb-4 rounded-xl border border-border bg-surface p-5">
         <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:items-start sm:gap-5 sm:text-left">
           {avatarUrl ? (
-            <img src={avatarUrl} alt={fullName || "Student"} className="size-20 shrink-0 rounded-full object-cover shadow-sm sm:size-14" />
+            <img src={avatarUrl} alt={fullName || "Student"} className="size-20 shrink-0 rounded-full object-cover sm:size-14" />
           ) : (
-            <div className="flex size-20 shrink-0 items-center justify-center rounded-full bg-primary text-xl font-bold text-primary-foreground shadow-sm sm:size-14">
+            <div className="flex size-20 shrink-0 items-center justify-center rounded-full bg-primary text-xl font-medium text-primary-foreground sm:size-14">
               {getInitials(fullName || "Student")}
             </div>
           )}
 
           <div className="flex w-full min-w-0 flex-1 flex-col items-center sm:items-start">
             <div className="mb-1 flex flex-col items-center gap-2 sm:mb-0.5 sm:flex-row sm:gap-3">
-              <h1 className="text-xl font-extrabold tracking-tight text-foreground">{fullName || "Student"}</h1>
+              <h1 className="text-2xl font-medium text-foreground">{fullName || "Student"}</h1>
               {currentStreak > 0 && (
-                <div className="flex items-center gap-1 rounded-full bg-orange-500/10 px-2.5 py-0.5 text-xs font-bold text-orange-500 tabular-nums">
-                  <Flame size={12} fill="currentColor" aria-hidden="true" />
-                  {currentStreak} Day{currentStreak !== 1 ? 's' : ''}
+                <div className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-ribbon-text tabular-nums">
+                  <span className="size-1.5 rounded-full bg-ribbon" aria-hidden="true" />
+                  {currentStreak} day streak
                 </div>
               )}
             </div>
 
-            <p className="mb-3 text-sm font-medium text-muted">{email}</p>
-            <div className="flex flex-wrap justify-center gap-3 text-sm font-medium text-muted sm:justify-start sm:gap-4">
-              <span className="flex items-center gap-1.5"><GraduationCap size={14} aria-hidden="true" /> {[branches.find(b => b.id === branchId)?.code, getYearLabel(year)].filter(Boolean).join(" · ") || "Revize"}</span>
-              <span className="flex items-center gap-1.5"><BookOpen size={14} aria-hidden="true" /> Student Account</span>
+            <p className="mb-2.5 text-sm text-muted">{email}</p>
+            <div className="flex flex-wrap justify-center gap-3 text-sm text-subtle sm:justify-start sm:gap-4">
+              <span className="flex items-center gap-1.5"><GraduationCap size={14} strokeWidth={1.5} aria-hidden="true" /> {[branches.find(b => b.id === branchId)?.code, getYearLabel(year)].filter(Boolean).join(" · ") || "Revize"}</span>
+              <span className="flex items-center gap-1.5"><BookOpen size={14} strokeWidth={1.5} aria-hidden="true" /> Student account</span>
             </div>
           </div>
           <button
             ref={editButtonRef}
             onClick={() => setIsEditModalOpen(true)}
-            className="motion-hover motion-active mt-3 flex w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-border bg-surface px-4 py-2 text-sm font-bold text-muted hover:bg-surface-hover sm:mt-0 sm:w-auto"
+            className="motion-hover motion-active mt-3 flex w-full shrink-0 items-center justify-center gap-2 rounded-lg border border-border bg-surface-hover px-3.5 py-2 text-sm font-medium text-foreground hover:border-border-strong sm:mt-0 sm:w-auto"
           >
-            <Edit size={14} aria-hidden="true" /> Edit Profile
+            <Edit size={14} strokeWidth={1.5} aria-hidden="true" /> Edit profile
           </button>
         </div>
       </div>
@@ -223,7 +223,7 @@ export default function ProfileHeader({ user, streak }: { user: any, streak?: an
             <form onSubmit={handleSave}>
               <div className="mb-6 space-y-4">
                 <div>
-                  <label htmlFor="nameInput" className="mb-2 block text-xs font-bold tracking-[0.06em] text-muted uppercase">Display Name</label>
+                  <label htmlFor="nameInput" className="mb-1.5 block text-xs font-medium text-subtle">Display name</label>
                   <input
                     id="nameInput"
                     required
@@ -237,7 +237,7 @@ export default function ProfileHeader({ user, streak }: { user: any, streak?: an
                 {errorMsg && <p className="text-sm font-semibold text-destructive">{errorMsg}</p>}
                 <div className="grid grid-cols-2 gap-3">
                   <div>
-                    <label htmlFor="branchInput" className="mb-2 block text-xs font-bold tracking-[0.06em] text-muted uppercase">Branch</label>
+                    <label htmlFor="branchInput" className="mb-1.5 block text-xs font-medium text-subtle">Branch</label>
                     <select
                       id="branchInput"
                       value={branchId ?? ""}
@@ -249,7 +249,7 @@ export default function ProfileHeader({ user, streak }: { user: any, streak?: an
                     </select>
                   </div>
                   <div>
-                    <label htmlFor="yearInput" className="mb-2 block text-xs font-bold tracking-[0.06em] text-muted uppercase">Year</label>
+                    <label htmlFor="yearInput" className="mb-1.5 block text-xs font-medium text-subtle">Year</label>
                     <select
                       id="yearInput"
                       value={year ?? ""}
@@ -262,7 +262,7 @@ export default function ProfileHeader({ user, streak }: { user: any, streak?: an
                   </div>
                 </div>
                 <div>
-                  <label className="mb-2 block text-xs font-bold tracking-[0.06em] text-muted uppercase">Favorite Subjects (Max 5)</label>
+                  <label className="mb-1.5 block text-xs font-medium text-subtle">Favorite subjects (max 5)</label>
                   <div className="relative">
                     <div className="motion-focus flex items-center gap-2 rounded-xl border border-border bg-background p-2 focus-within:border-primary focus-within:bg-surface">
                       <Search size={16} className="ml-1 text-muted" />

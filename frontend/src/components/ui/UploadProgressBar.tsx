@@ -38,7 +38,7 @@ export default function UploadProgressBar({
               }`}
           >
             {state === "uploading" && (
-              <UploadCloud size={20} className="animate-pulse" />
+              <UploadCloud size={20} strokeWidth={1.5} />
             )}
             {state === "processing" && (
               <ServerCog size={20} className="animate-spin" />
@@ -48,12 +48,12 @@ export default function UploadProgressBar({
           </div>
 
           <div>
-            <h4 className="text-sm font-bold text-foreground">
-              {state === "uploading" && "Uploading Document..."}
+            <h4 className="text-sm font-medium text-foreground">
+              {state === "uploading" && "Uploading document"}
               {state === "processing" &&
-                "Extracting Metadata & Processing..."}
-              {state === "success" && "Upload Complete!"}
-              {state === "error" && "Upload Failed"}
+                "Extracting metadata and processing"}
+              {state === "success" && "Upload complete"}
+              {state === "error" && "Upload failed"}
             </h4>
 
             <p className="text-xs text-muted">
@@ -74,7 +74,7 @@ export default function UploadProgressBar({
 
         {/* Progress Percentage */}
         {(state === "uploading" || state === "processing") && (
-          <span className="text-sm font-black text-foreground">
+          <span className="font-mono text-sm font-medium text-foreground tabular-nums">
             {progress}%
           </span>
         )}
@@ -83,7 +83,7 @@ export default function UploadProgressBar({
       {/* Progress Bar Track */}
       <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
         <div
-          className={`h-full rounded-full transition-all duration-300 ease-out
+          className={`h-full rounded-full transition-[width,background-color] duration-200 ease-out
             ${state === "error"
               ? "bg-red-500"
               : state === "success"

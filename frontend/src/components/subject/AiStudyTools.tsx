@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Brain, FileText, GraduationCap, LockKeyhole, MessageCircle, Sparkles } from "lucide-react";
+import { BookOpen, Brain, FileText, GraduationCap, LockKeyhole, MessageCircle } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/app/context/AuthContext";
 import { requestAuthPrompt } from "@/app/lib/auth-prompts";
@@ -308,27 +308,22 @@ export default function AiStudyTools({
 
     return (
         <section
-            className="w-full rounded-2xl border border-border bg-surface p-5 sm:p-6"
+            className="w-full rounded-xl border border-border bg-surface p-5 sm:p-6"
             aria-labelledby="ai-study-tools-heading"
         >
-            <div className="flex items-start gap-3">
-                <div className="rounded-xl bg-primary/10 p-2 text-primary">
-                    <Sparkles size={18} aria-hidden="true" />
-                </div>
-                <div className="min-w-0">
-                    <h2 id="ai-study-tools-heading" className="text-xl font-bold text-foreground">
-                        AI Study Tools
-                    </h2>
-                    <p className="mt-1 text-base text-muted">
-                        {activeTab === "ask" && shellVisible
-                            ? "Ask questions and explore the passages behind each answer."
-                            : activeTab === "tutor" && shellVisible
-                                ? "Explore concepts and practice with questions from this document."
-                            : revealed
-                                ? "Curated from this document and reviewed before publishing."
-                                : "Turn this document into a summary, flashcards, or a practice quiz."}
-                    </p>
-                </div>
+            <div className="min-w-0">
+                <h2 id="ai-study-tools-heading" className="text-xl font-medium text-foreground">
+                    Study tools
+                </h2>
+                <p className="mt-1 text-base text-muted">
+                    {activeTab === "ask" && shellVisible
+                        ? "Ask questions and inspect the passages behind each answer."
+                        : activeTab === "tutor" && shellVisible
+                            ? "Explore concepts and practice with questions from this document."
+                        : revealed
+                            ? "Curated from this document and reviewed before publishing."
+                            : "Open a reviewed summary, flashcards, or practice quiz for this file."}
+                </p>
             </div>
 
             {(showGenerate || (!shellVisible && (assistantTab || probing))) && (
@@ -343,9 +338,9 @@ export default function AiStudyTools({
                             <button
                                 type="button"
                                 onClick={handleGenerate}
-                                className="motion-hover motion-active flex items-center gap-2 rounded-xl bg-primary px-3 py-2 text-sm font-bold text-primary-foreground hover:opacity-90"
+                                className="motion-hover motion-active flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
                             >
-                                <Sparkles size={14} aria-hidden="true" /> Generate study tools
+                                Open study tools
                             </button>
                         ) : null}
                         {chatEnabled && !shellVisible && (
