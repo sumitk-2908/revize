@@ -39,6 +39,23 @@ def test_log_leaves_missing_cost_and_token_fields_unknown(monkeypatch):
     assert row["estimated_cost_usd"] is row["completion_tokens"] is row["total_tokens"] is None
 
 
+@pytest.mark.parametrize("feature", ["embeddings", "indexing", "query_embedding"])
+def test_worker_actor_is_not_an_auth_user(monkeypatch, feature):
+    db = Mock()
+    monkeypatch.setattr(ai_telemetry, "supabase", db)
+    ai_telemetry.log_ai_usage(
+        request_id="request",
+        attempt_number=1,
+        provider="sarvam",
+        model="embeddinggemma-2",
+        feature=feature,
+        status="success",
+        user_id="actor",
+    )
+    row = db.table.return_value.insert.call_args.args[0]
+    assert row["user_id"] == ("actor" if feature == "query_embedding" else None)
+
+
 def test_log_only_records_known_error_codes(monkeypatch):
     db = Mock()
     monkeypatch.setattr(ai_telemetry, "supabase", db)

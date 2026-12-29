@@ -74,7 +74,8 @@ def log_ai_usage(
     row: dict[str, Any] = {
         "request_id": request_id,
         "attempt_number": attempt_number,
-        "user_id": user_id,
+        # Index workers have a quota actor in ai_requests, not an auth.users row.
+        "user_id": None if feature in ("embeddings", "indexing") else user_id,
         "document_id": document_id,
         "feature": feature,
         "provider": provider,
