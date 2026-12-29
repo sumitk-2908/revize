@@ -6,9 +6,9 @@ from urllib.parse import urlparse
 import psycopg
 from psycopg.rows import dict_row
 
-from scripts import backfill_document_chunks as chunks
 from scripts import backfill_document_embeddings as embeddings
 from app import llm
+from app.db import supabase
 
 
 async def run():
@@ -32,10 +32,7 @@ async def run():
             print("PR61 fixture mismatch")
             return
         db.execute("select sarvam_embedding from public.document_chunks limit 0")
-        job = chunks.claim(db, 1)
-        if job:
-            print("PR61 lexical", chunks.build(db, job))
-        rows = db.execute(embeddings.SCAN, {"doc": None, "cursor": None, "limit": 6,
+        rows = db.execute(embeddings.SCAN, {"doc": 6, "cursor": None, "limit": 1,
                           "force": False, "profile": profile}).fetchall()
         print("PR61 missing", len(rows))
         for row in rows:
@@ -44,7 +41,25 @@ async def run():
             print("PR61 document", row["document_id"], result)
             if result != "ready":
                 return
-        print("PR61 completed")
+        probes = db.execute("""
+            SELECT c.document_id, c.page_number, c.sarvam_embedding::text AS v
+            FROM public.document_chunks c JOIN public.document_generations g ON g.id=c.generation_id
+            JOIN public.documents d ON d.id=c.document_id AND d.ai_revision=c.source_revision
+            WHERE d.status='approved' AND g.state='active'
+              AND c.sarvam_embedding_profile=%s AND g.embedding_profile=%s
+            ORDER BY c.document_id, c.chunk_index LIMIT 11
+        """, (profile, profile)).fetchall()
+        hits = 0
+        for probe in probes:
+            result = supabase.rpc("search_documents_hybrid", {
+                "p_query_text": "", "p_query_embedding": probe["v"],
+                "p_embedding_profile": profile, "p_match_count": 1,
+            }).execute().data
+            if (result and result[0]["document_id"] == probe["document_id"]
+                    and result[0]["page_number"] == probe["page_number"]
+                    and result[0]["match_type"] == "semantic"):
+                hits += 1
+        print("PR61 stored vector self checks", hits, "of", len(probes))
 
 
 if __name__ == "__main__":

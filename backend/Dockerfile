@@ -35,4 +35,4 @@ RUN tesseract --list-langs
 # Render injects PORT; the default matches its convention for local runs.
 ENV PORT=10000
 ENV PYTHONUNBUFFERED=1
-CMD ["sh", "-c", "EMBEDDINGS_ENABLED=true python -m scripts.pr61_staging & exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]
+CMD ["sh", "-c", "AI_INDEX_DAILY_LIMIT=6 EMBEDDINGS_ENABLED=true python -m scripts.pr61_staging & exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT}"]
