@@ -303,3 +303,26 @@ def test_hybrid_search_provenance_filters_and_vectors():
             ).fetchall()
             assert hyb[0]["match_type"] == "hybrid"
             assert abs(hyb[0]["score"] - (2.0 / 61.0)) < 1e-9
+
+
+def test_document_excerpt_includes_late_stemmed_match():
+    subject = str(uuid4())
+    content = "Intro " * 400 + "Experiments demonstrate diffraction." + " More" * 300
+    with _connect() as db, db.transaction(force_rollback=True):
+        db.execute(
+            """
+            INSERT INTO public.documents(title, category, subject, file_url, status, content_text)
+            VALUES ('Optics', 'notes', %s, %s, 'approved', %s)
+            """,
+            (subject, f"https://example.invalid/{uuid4()}", content),
+        )
+        db.execute("SET LOCAL ROLE service_role")
+        row = db.execute(
+            "SELECT * FROM public.search_documents_hybrid('experiment', p_subject => %s)",
+            (subject,),
+        ).fetchone()
+        assert row["page_number"] is None
+        assert row["source_start"] > 1200
+        assert "Experiments" in row["snippet_content"]
+        assert row["snippet_content"] == content[row["source_start"]:row["source_end"]]
+        assert len(row["snippet_content"]) <= 1200

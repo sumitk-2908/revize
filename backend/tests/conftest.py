@@ -12,6 +12,7 @@ os.environ["GROQ_API_KEY"] = ""
 os.environ["LLM_FALLBACK_ENABLED"] = "false"
 os.environ["EMBEDDINGS_ENABLED"] = "false"
 os.environ["EMBEDDINGS_API_KEY"] = ""
+os.environ["AI_SEARCH_PILOT_USER_IDS"] = "[]"
 os.environ["AI_HYBRID_SEARCH_ENABLED"] = "false"
 
 from httpx import AsyncClient, ASGITransport

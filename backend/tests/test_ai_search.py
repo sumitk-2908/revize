@@ -1,12 +1,13 @@
 """API and fallback tests for POST /api/v1/ai/search/hybrid."""
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock
-from uuid import uuid4
+from unittest.mock import AsyncMock, MagicMock, call
+from uuid import UUID, uuid4
 
 import pytest
 from app import ai_admission, llm
 from app.auth import verify_token
+from app.config import Settings
 from app.main import app
 from app.routers import ai_search
 from fastapi import HTTPException
@@ -46,12 +47,25 @@ def setup(monkeypatch):
         return SimpleNamespace(execute=lambda: SimpleNamespace(data=state.rows))
 
     db.rpc.side_effect = rpc
+    query = state.keyword = MagicMock()
+    db.table.return_value.select.return_value = query
+    for method in ("eq", "or_", "order", "range"):
+        getattr(query, method).return_value = query
+    query.execute.return_value.data = [
+        {"id": 11, "title": "FIFO Experiments", "category": "notes", "subject": "Queues"}
+    ]
+    monkeypatch.setattr(ai_search.settings, "AI_SEARCH_PILOT_USER_IDS", frozenset({UUID(ACTOR)}))
     monkeypatch.setattr(ai_search, "supabase", db)
     monkeypatch.setattr(ai_search.settings, "AI_HYBRID_SEARCH_ENABLED", True)
     monkeypatch.setattr(llm, "embedding_profile", lambda: None)
     app.dependency_overrides[verify_token] = lambda: {"id": ACTOR}
     yield state
     app.dependency_overrides.pop(verify_token, None)
+
+
+def test_pilot_allowlist_from_environment(monkeypatch):
+    monkeypatch.setenv("AI_SEARCH_PILOT_USER_IDS", f'["{ACTOR}"]')
+    assert Settings(_env_file=None).AI_SEARCH_PILOT_USER_IDS == {UUID(ACTOR)}
 
 
 def test_status_and_auth_boundary(test_client, monkeypatch):
@@ -94,10 +108,37 @@ def test_disabled_embeddings_fall_back_to_keyword(test_client, setup):
     assert item["document_id"] == 11
     assert item["module_id"] is None
     assert item["slug"] is None
-    assert item["page_number"] == 3
+    assert item["page_number"] is None
     assert item["match_type"] == "keyword"
     assert "FIFO" in item["snippet"]
-    assert "p_query_embedding" not in setup.rpc_calls[0][1]
+    assert not setup.rpc_calls
+    setup.keyword.range.assert_called_once_with(0, 7)
+
+
+@pytest.mark.parametrize("pilots", [frozenset(), frozenset({uuid4()})])
+def test_nonpilot_uses_ordinary_filters_without_spending(test_client, setup, monkeypatch, pilots):
+    monkeypatch.setattr(ai_search.settings, "AI_SEARCH_PILOT_USER_IDS", pilots)
+    monkeypatch.setattr(llm, "embedding_profile", lambda: "configured")
+    reserve, embed = AsyncMock(), AsyncMock()
+    monkeypatch.setattr(ai_admission, "reserve", reserve)
+    monkeypatch.setattr(llm, "embed_texts", embed)
+    response = test_client.post(
+        ENDPOINT, json={"query": "xperim", "category": "notes", "subject": "Queues"}
+    )
+    assert response.status_code == 200
+    assert response.json()["items"][0]["title"] == "FIFO Experiments"
+    assert response.json()["fallback_reason"] == "disabled"
+    reserve.assert_not_called()
+    embed.assert_not_called()
+    assert not setup.rpc_calls
+    assert setup.keyword.eq.call_args_list == [
+        call("status", "approved"), call("category", "notes"), call("subject", "Queues")
+    ]
+    predicate = setup.keyword.or_.call_args.args[0]
+    assert 'title.ilike."*xperim*"' in predicate
+    assert 'subject.ilike."*xperim*"' in predicate
+    assert 'content_tsv.fts(english)."xperim:*"' in predicate
+    setup.keyword.order.assert_called_once_with("created_at", desc=True)
 
 
 def test_quota_exhausted_falls_back_to_keyword(test_client, setup, monkeypatch):
@@ -163,6 +204,9 @@ def test_hybrid_mode_and_lexical_schema_fallback(test_client, setup, monkeypatch
     res = test_client.post(ENDPOINT, json={"query": "fifo queue", "category": "syllabus"})
     assert res.status_code == 200
     assert res.json()["mode"] == "hybrid"
+    assert res.json()["items"][0]["page_number"] == 3
+    assert "FIFO" in res.json()["items"][0]["snippet"]
+    setup.keyword.execute.assert_not_called()
     assert res.json()["fallback_reason"] is None
     assert setup.rpc_calls[0][1]["p_embedding_profile"] == "openai:text-embedding-3-small:v1:1536"
     assert setup.rpc_calls[0][1]["p_category"] == "syllabus"
@@ -172,6 +216,8 @@ def test_hybrid_mode_and_lexical_schema_fallback(test_client, setup, monkeypatch
     assert res_fallback.status_code == 200
     assert res_fallback.json()["mode"] == "keyword"
     assert res_fallback.json()["fallback_reason"] == "unavailable"
+    setup.keyword.execute.assert_called_once()
+    assert len(setup.rpc_calls) == 2
 
 
 def test_burst_rate_limit(test_client, setup):

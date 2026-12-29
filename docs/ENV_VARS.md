@@ -45,6 +45,7 @@ Do not commit `.env`, `.env.*`, `*.env`, service-role keys, private signing keys
 | `AI_TUTOR_ENABLED` | Optional | Enables Tutor Lab explanations and practice independently of chat. Defaults to false. Requires both Groq models and the tutor migration. |
 | `AI_GRADING_ENABLED` | Optional | Enables formative short-answer grading within Tutor Lab. Defaults to false. Keep off until calibration passes. |
 | `AI_HYBRID_SEARCH_ENABLED` | Optional | Enables authenticated `POST /api/v1/ai/search/hybrid` and the opt-in Command Palette Semantic toggle. Defaults to false. Default visitor search remains keyword-only. |
+| `AI_SEARCH_PILOT_USER_IDS` | Optional | JSON array of authenticated user UUIDs eligible for paid query embeddings, e.g. `["00000000-0000-4000-8000-000000000001"]`. Defaults to `[]`. Everyone else receives ordinary keyword results. Keep this setting server-side. |
 | `EMBEDDINGS_ENABLED` | Optional | Enables paid OpenAI embeddings for hybrid search and the embedding backfill CLI. Defaults to false. |
 | `EMBEDDINGS_API_KEY` | Optional | Dedicated OpenAI credential for embeddings; must not reuse `GROQ_API_KEY`. |
 | `EMBEDDINGS_BASE_URL` | Optional | Only `https://api.openai.com/v1` is accepted. |

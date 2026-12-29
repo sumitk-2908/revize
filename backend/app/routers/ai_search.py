@@ -7,7 +7,7 @@ from app import ai_admission, llm, rag
 from app.config import settings
 from app.db import supabase
 from app.routers import ai_assistant as assistant
-from app.routers.documents import DocCategory
+from app.routers.documents import DocCategory, _apply_text_filter
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -52,10 +52,37 @@ def _call_search_rpc(params: dict) -> list[dict]:
     return data if isinstance(data, list) else []
 
 
+def _keyword_rows(payload: HybridSearchRequest) -> list[dict]:
+    """Use the visitor search predicate, filters and ordering without an extra HTTP request."""
+    query = (
+        supabase.table("documents")
+        .select("id,title,subject,module_id,category,slug")
+        .eq("status", "approved")
+    )
+    query = _apply_text_filter(query, payload.query)
+    if payload.category:
+        query = query.eq("category", payload.category.value)
+    if payload.subject:
+        query = query.eq("subject", payload.subject)
+    rows = query.order("created_at", desc=True).range(0, payload.limit - 1).execute().data
+    return [
+        {**row, "document_id": row["id"], "match_type": "keyword"}
+        for row in rows or []
+    ]
+
+
 async def _embed_query(
     actor: str,
     payload: HybridSearchRequest,
 ) -> tuple[str | None, str | None, FallbackReason | None]:
+    # A public feature flag or a valid login alone must never authorize spending.
+    try:
+        user_id = UUID(actor)
+    except ValueError:
+        return None, None, "disabled"
+    if user_id not in settings.AI_SEARCH_PILOT_USER_IDS:
+        return None, None, "disabled"
+
     profile = llm.embedding_profile()
     if profile is None:
         return None, None, "disabled"
@@ -148,18 +175,14 @@ async def hybrid_search(
         raise HTTPException(503, "Hybrid search unavailable.")
 
     vector_literal, profile, fallback_reason = await _embed_query(actor, payload)
-    base_params = {
-        "p_query_text": payload.query,
-        "p_subject": payload.subject,
-        "p_category": payload.category.value if payload.category else None,
-        "p_match_count": payload.limit,
-        "p_rrf_k": 60,
-    }
-
-    rows: list[dict]
+    rows: list[dict] | None = None
     if vector_literal is not None and profile is not None:
         vector_params = {
-            **base_params,
+            "p_query_text": payload.query,
+            "p_subject": payload.subject,
+            "p_category": payload.category.value if payload.category else None,
+            "p_match_count": payload.limit,
+            "p_rrf_k": 60,
             "p_query_embedding": vector_literal,
             "p_embedding_profile": profile,
         }
@@ -167,12 +190,11 @@ async def hybrid_search(
             rows = await assistant._db(lambda: _call_search_rpc(vector_params))
         except HTTPException:
             # Lexical-only schemas reject vector arguments; degrade cleanly.
-            vector_literal = None
             fallback_reason = "unavailable"
-            rows = await assistant._db(lambda: _call_search_rpc(base_params))
-    else:
-        rows = await assistant._db(lambda: _call_search_rpc(base_params))
+    embedding_used = rows is not None
+    if rows is None:
+        rows = await assistant._db(lambda: _keyword_rows(payload))
 
     items = [item for row in rows if (item := _format_item(row, payload.query)) is not None]
-    mode = _overall_mode(vector_literal is not None, items)
+    mode = _overall_mode(embedding_used, items)
     return HybridSearchResponse(mode=mode, fallback_reason=fallback_reason, items=items)

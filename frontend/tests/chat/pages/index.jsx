@@ -1,6 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { AuthProvider } from "@/app/context/AuthContext";
+import { AuthProvider, useAuth } from "@/app/context/AuthContext";
+import { SidebarProvider } from "@/app/context/SidebarContext";
+import { CommandPalette } from "@/components/layout/CommandPalette";
+import { AuthModal } from "@/components/layout/modals/AuthModal";
 import AiStudyTools from "@/components/subject/AiStudyTools";
 import { supabase } from "@/app/lib/api/core";
 
@@ -20,10 +23,36 @@ supabase.auth.onAuthStateChange = (notify) => {
 };
 
 export function getServerSideProps({ query }) {
-  return { props: { summary: query.summary ? { text: "Published overview", keyPoints: [] } : null } };
+  return {
+    props: {
+      summary: query.summary ? { text: "Published overview", keyPoints: [] } : null,
+      search: query.search === "1",
+    },
+  };
 }
 
-export default function Fixture({ summary }) {
+function SearchFixture() {
+  const [open, setOpen] = useState(false);
+  const { isStudent } = useAuth();
+
+  useEffect(() => {
+    // Simulate an account change from another tab while the modal is open.
+    const switchAccount = () => changeAccount("bob");
+    window.addEventListener("fixture-switch-account", switchAccount);
+    return () => window.removeEventListener("fixture-switch-account", switchAccount);
+  }, []);
+
+  return (
+    <SidebarProvider>
+      <p>{isStudent ? "Student session ready" : "Guest session"}</p>
+      <button onClick={() => setOpen(true)}>Search</button>
+      <CommandPalette open={open} onOpenChange={setOpen} isMac={false} />
+      <AuthModal />
+    </SidebarProvider>
+  );
+}
+
+export default function Fixture({ summary, search }) {
   const [client] = useState(() => new QueryClient());
   return (
     <QueryClientProvider client={client}>
@@ -31,7 +60,7 @@ export default function Fixture({ summary }) {
         <button onClick={() => changeAccount("alice")}>Alice</button>
         <button onClick={() => changeAccount("bob")}>Bob</button>
         <button onClick={() => changeAccount(null)}>Sign out</button>
-        <AiStudyTools documentId={7} summary={summary} />
+        {search ? <SearchFixture /> : <AiStudyTools documentId={7} summary={summary} />}
       </AuthProvider>
     </QueryClientProvider>
   );

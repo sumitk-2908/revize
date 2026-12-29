@@ -162,6 +162,10 @@ python -m scripts.backfill_document_embeddings --limit 5 --dry-run
 python -m scripts.backfill_document_embeddings --limit 5 --confirm-paid
 ```
 
+Apply `20261229000001_search_excerpt_windows.sql` after the optional vector migration on both lexical and vector installations. It updates the installed search function without rebuilding document indexes.
+
+Set the backend-only `AI_SEARCH_PILOT_USER_IDS` to a JSON array of approved pilot account UUIDs. The default `[]` prevents all paid query embeddings. Accounts outside the list receive ordinary keyword results. The list does not authorize or restrict the separate backfill CLI.
+
 Before enabling `AI_HYBRID_SEARCH_ENABLED=true` or `EMBEDDINGS_ENABLED=true` for pilot users:
 
 1. Run `EXPLAIN ANALYZE` on `search_documents_hybrid` against representative staging data to verify the partial HNSW cosine index is used and compare filtered recall against an exact sequential scan.

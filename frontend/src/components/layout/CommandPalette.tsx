@@ -47,6 +47,7 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
   const { searchQuery, setSearchQuery, searchMode, setSearchMode, globalSearchResults, isSearching } = useSidebar();
   const { isAdmin, isStudent, openAuthPrompt } = useAuth();
   const aiAccount = useAiAccount();
+  const previousAccount = useRef<string | undefined>(undefined);
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -91,13 +92,16 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
 
   // Reset private semantic search state whenever auth identity changes or clears.
   useEffect(() => {
-    if (!aiAccount?.id && searchMode === "hybrid") {
+    const changed = previousAccount.current && previousAccount.current !== aiAccount?.id;
+    previousAccount.current = aiAccount?.id;
+    if (changed) setSearchQuery("");
+    if ((changed || !aiAccount?.id) && searchMode === "hybrid") {
       setSearchMode("keyword");
     }
     setHybridResults([]);
     setHybridNotice(null);
     setIsHybridSearching(false);
-  }, [aiAccount?.id, searchMode, setSearchMode]);
+  }, [aiAccount?.id, searchMode, setSearchMode, setSearchQuery]);
 
   // Debounced hybrid search with stale-request cancellation and keyword fallback.
   useEffect(() => {
@@ -272,7 +276,7 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
         id: `doc-${doc.document_id}`,
         label: doc.title,
         description: `${doc.subject || "Unknown"} • Module ${doc.module_id ?? "N/A"} • ${doc.category}`,
-        snippet: doc.snippet || undefined,
+        snippet: doc.snippet === doc.title ? undefined : doc.snippet || undefined,
         badge: MATCH_LABELS[doc.match_type],
         pageNumber: doc.page_number ?? null,
         section: "Documents",

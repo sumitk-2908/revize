@@ -1,6 +1,7 @@
 import json
 from functools import lru_cache
 from typing import Annotated, Any
+from uuid import UUID
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -48,6 +49,7 @@ class Settings(BaseSettings):
     AI_TUTOR_ENABLED: bool = False
     AI_GRADING_ENABLED: bool = False
     AI_HYBRID_SEARCH_ENABLED: bool = False
+    AI_SEARCH_PILOT_USER_IDS: frozenset[UUID] = frozenset()
     AI_DAILY_REQUEST_LIMIT_PER_USER: int = 5
     AI_SEARCH_DAILY_LIMIT_PER_USER: int = 30
     AI_SEARCH_RPM_PER_USER: int = 10
