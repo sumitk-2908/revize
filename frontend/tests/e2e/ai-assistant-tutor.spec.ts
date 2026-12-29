@@ -21,7 +21,7 @@ test.beforeEach(async ({ page }) => {
     json: route.request().url().includes("document_ai_content") ? [] : { full_name: "Test" },
   }));
   await page.route("**/api/v1/ai/status", route => route.fulfill({
-    json: { chat: false, tutor: true, grading: true },
+    json: { chat: false, tutor: true, grading: true, sarvam_tasks: ["tutor_explain"] },
   }));
 });
 
@@ -43,6 +43,7 @@ test("guest can open Tutor Lab and only an explicit signed-in submit requests an
   await page.getByRole("button", { name: "Alice" }).click();
   await expect(page.getByRole("tab", { name: "Tutor Lab" })).toHaveAttribute("aria-selected", "true");
   await page.getByLabel("Concept or excerpt").fill("Mean");
+  await expect(page.getByText(/Sarvam AI processes the document title/)).toBeVisible();
   await page.getByLabel("Explanation level").selectOption("exam_prep");
   expect(requests).toBe(0);
   await page.getByRole("button", { name: "Explain concept" }).click();

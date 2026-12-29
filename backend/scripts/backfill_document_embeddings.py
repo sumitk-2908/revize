@@ -5,7 +5,7 @@ Run from backend with:
   python -m scripts.backfill_document_embeddings --limit 5 --confirm-paid
 
 Separate from lexical indexing: requires INDEX_DATABASE_URL, EMBEDDINGS_ENABLED=true,
-dedicated OpenAI credentials, and explicit USD caps. Never mixes vector spaces.
+a Sarvam key and explicit INR caps. Never mixes vector spaces.
 """
 
 import argparse
@@ -15,11 +15,9 @@ from collections import Counter
 from uuid import UUID, uuid4
 
 import psycopg
+from app import ai_admission, llm
 from psycopg import sql
 from psycopg.rows import dict_row
-
-from app import ai_admission, llm
-from app.config import settings
 
 SYSTEM_ACTOR_ID = "00000000-0000-4000-8000-000000000001"
 
@@ -69,15 +67,20 @@ def write_generation_embeddings(
     vector_schema: str | None = None,
 ) -> bool:
     """Atomically store all chunk vectors and activate the generation profile."""
-    if len(chunk_ids) != len(vectors):
+    if (
+        model != llm.EMBEDDING_MODEL
+        or not profile.startswith(f"sarvam:{model}:")
+        or not profile.endswith(f":{llm.EMBEDDING_DIMENSIONS}")
+    ):
+        raise ValueError("Invalid embedding profile")
+    if not chunk_ids or len(chunk_ids) != len(vectors):
         raise ValueError("Vector count mismatch")
     schema = vector_schema or _vector_schema(db)
     update_sql = sql.SQL(
         """
         UPDATE public.document_chunks
-        SET embedding = %s::{}.vector,
-            embedding_model = %s,
-            embedding_profile = %s
+        SET sarvam_embedding = %s::{}.vector,
+            sarvam_embedding_profile = %s
         WHERE id = %s AND generation_id = %s
         """
     ).format(sql.Identifier(schema))
@@ -105,7 +108,7 @@ def write_generation_embeddings(
         with db.cursor() as cursor:
             for start in range(0, len(chunk_ids), 50):
                 batch = [
-                    (llm.format_pgvector(vec), model, profile, chunk_id, generation_id)
+                    (llm.format_pgvector(vec), profile, chunk_id, generation_id)
                     for chunk_id, vec in zip(
                         chunk_ids[start : start + 50],
                         vectors[start : start + 50],
@@ -113,6 +116,8 @@ def write_generation_embeddings(
                     )
                 ]
                 cursor.executemany(update_sql, batch)
+                if cursor.rowcount != len(batch):
+                    raise RuntimeError("Chunk set changed during backfill")
 
         db.execute(
             """
@@ -177,7 +182,7 @@ async def _embed_generation(
         source_revision=row["source_revision"],
         generation_id=row["generation_id"],
         profile=profile,
-        model=settings.EMBEDDINGS_MODEL,
+        model=llm.EMBEDDING_MODEL,
         chunk_ids=[chunk["id"] for chunk in chunks],
         vectors=all_vectors,
     )
@@ -188,10 +193,8 @@ async def _run(args) -> int:
     profile = llm.embedding_profile()
     if profile is None:
         print(
-            "Embeddings are not configured. Set EMBEDDINGS_ENABLED=true, dedicated "
-            "EMBEDDINGS_API_KEY, EMBEDDINGS_BASE_URL=https://api.openai.com/v1, "
-            "EMBEDDINGS_MODEL=text-embedding-3-small, EMBEDDINGS_DIMENSIONS=1536, "
-            "and positive EMBEDDINGS_MONTHLY_USD / EMBEDDINGS_MAX_USD_PER_MILLION."
+            "Set SARVAM_ENABLED=true, SARVAM_API_KEY, EMBEDDINGS_ENABLED=true "
+            "and positive SARVAM_MONTHLY_BUDGET_INR and SARVAM_TOTAL_BUDGET_INR."
         )
         return 2
 
@@ -204,6 +207,9 @@ async def _run(args) -> int:
         with psycopg.connect(
             os.environ["INDEX_DATABASE_URL"], autocommit=True, row_factory=dict_row
         ) as db:
+            # Verify the target schema before sending any paid batches.
+            _vector_schema(db)
+            db.execute("SELECT sarvam_embedding, sarvam_embedding_profile FROM public.document_chunks LIMIT 0")
             rows = db.execute(
                 SCAN,
                 {

@@ -670,6 +670,8 @@ export type Database = {
           document_id: number
           embedding_model: string | null
           embedding_profile: string | null
+          sarvam_embedding: string | null
+          sarvam_embedding_profile: string | null
           generation_id: string | null
           heading: string | null
           id: string
@@ -689,6 +691,8 @@ export type Database = {
           document_id: number
           embedding_model?: string | null
           embedding_profile?: string | null
+          sarvam_embedding?: string | null
+          sarvam_embedding_profile?: string | null
           generation_id?: string | null
           heading?: string | null
           id?: string
@@ -707,6 +711,8 @@ export type Database = {
           document_id?: number
           embedding_model?: string | null
           embedding_profile?: string | null
+          sarvam_embedding?: string | null
+          sarvam_embedding_profile?: string | null
           generation_id?: string | null
           heading?: string | null
           id?: string

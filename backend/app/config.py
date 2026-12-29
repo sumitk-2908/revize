@@ -1,10 +1,11 @@
 import json
 from functools import lru_cache
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
 
 class Settings(BaseSettings):
     APP_NAME: str = "Academic Portal API"
@@ -27,22 +28,20 @@ class Settings(BaseSettings):
     LLM_GROQ_MODEL_FAST: str = "openai/gpt-oss-20b"
     LLM_GROQ_MODEL_STRONG: str = "openai/gpt-oss-120b"
 
-    # Explicit consent for sending generation inputs to OpenAI during outages.
-    LLM_FALLBACK_ENABLED: bool = False
-    LLM_FALLBACK_API_KEY: str | None = None
-    LLM_FALLBACK_BASE_URL: str | None = None
-    LLM_FALLBACK_MODEL: str | None = None
-
-    # Optional embeddings provider for hybrid semantic + FTS search (pgvector).
-    # When unset or disabled, search and RAG gracefully use PostgreSQL FTS ranking.
+    # Only explicitly selected workloads may send inputs to Sarvam.
+    SARVAM_ENABLED: bool = False
+    SARVAM_API_KEY: str | None = None
+    SARVAM_TASKS: frozenset[Literal[
+        "summary", "flashcards", "quiz", "triage", "rag_chat",
+        "tutor_explain", "tutor_practice", "tutor_grade",
+    ]] = frozenset()
+    SARVAM_FALLBACK_ENABLED: bool = False
+    SARVAM_MONTHLY_BUDGET_INR: float = Field(0, ge=0, allow_inf_nan=False)
+    SARVAM_TOTAL_BUDGET_INR: float = Field(0, ge=0, allow_inf_nan=False)
+    SARVAM_TEXT_MAX_INR_PER_MILLION: float = Field(25, ge=25, allow_inf_nan=False)
+    SARVAM_EMBEDDING_MAX_INR_PER_MILLION: float = Field(2, ge=2, allow_inf_nan=False)
     EMBEDDINGS_ENABLED: bool = False
-    EMBEDDINGS_API_KEY: str | None = None
-    EMBEDDINGS_BASE_URL: str | None = None
-    EMBEDDINGS_MODEL: str = "text-embedding-3-small"
-    EMBEDDINGS_MODEL_VERSION: str = "v1"
-    EMBEDDINGS_DIMENSIONS: int = Field(1536, ge=1, le=4096)
-    EMBEDDINGS_MONTHLY_USD: float = Field(0, ge=0, allow_inf_nan=False)
-    EMBEDDINGS_MAX_USD_PER_MILLION: float = Field(0, ge=0, allow_inf_nan=False)
+    EMBEDDINGS_MODEL_VERSION: str = Field("v1", pattern=r"^[a-zA-Z0-9._-]{1,64}$")
 
     # Server-side daily request quota per signed-in user for live student AI calls.
     AI_CHAT_ENABLED: bool = False
@@ -59,8 +58,6 @@ class Settings(BaseSettings):
     AI_GROQ_RPD: int = 100
     AI_GROQ_TPM: int = 8_000
     AI_GROQ_TPD: int = 200_000
-    AI_FALLBACK_MONTHLY_USD: float = Field(0, ge=0, allow_inf_nan=False)
-    AI_FALLBACK_MAX_USD_PER_MILLION: float = Field(0, ge=0, allow_inf_nan=False)
     AI_MONTHLY_TOKEN_BUDGET: int = 5_000_000
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")

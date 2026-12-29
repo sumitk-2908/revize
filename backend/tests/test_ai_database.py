@@ -2,6 +2,7 @@
 
 import os
 from concurrent.futures import ProcessPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -56,13 +57,16 @@ def request_data():
                 "client_request_id": str(uuid4()),
                 "limits": {
                     "student": 1,
+                    "index": 1,
                     "month": 100,
                     "rpm": 10,
                     "tpm": 100,
                     "rpd": 10,
                     "tpd": 100,
-                    "rate": 1,
-                    "usd": 0.0001,
+                    "sarvam_text_rate": 1,
+                    "sarvam_embedding_rate": 4,
+                    "sarvam_month_inr": 0.0001,
+                    "sarvam_total_inr": 0.001,
                 },
             }
         finally:
@@ -107,7 +111,7 @@ def test_last_slot_and_once_only_settlement(request_data):
     assert transition("reserve", retry)["state"] == "rate_limited"
 
 
-def test_refund_expiry_and_alternate_ceiling(request_data):
+def test_refund_expiry_and_sarvam_ceiling(request_data):
     first = transition("reserve", request_data)
     transition("finish", {"id": first["id"], "state": "error"})
     second = transition("reserve", dict(request_data, client_request_id=str(uuid4())))
@@ -123,8 +127,8 @@ def test_refund_expiry_and_alternate_ceiling(request_data):
     third = transition("reserve", dict(request_data, client_request_id=str(uuid4())))
     params = {
         "id": third["id"],
-        "provider": "openai",
-        "model": "alternate",
+        "provider": "sarvam",
+        "model": "sarvam-105b",
         "tokens": 100,
         "limits": dict(request_data["limits"], month=500),
     }
@@ -139,6 +143,117 @@ def test_refund_expiry_and_alternate_ceiling(request_data):
         assert db.execute(
             "select charged_tokens,state from ai_requests where id=%s", (third["id"],)
         ).fetchone() == (100, "interrupted")
+
+
+@pytest.mark.parametrize("cap", ["sarvam_month_inr", "sarvam_total_inr"])
+def test_sarvam_text_and_embeddings_contend_for_one_shared_cap(request_data, cap):
+    limits = dict(request_data["limits"], month=2000, tpm=1000, tpd=1000)
+    limits.update(sarvam_month_inr=0.001, sarvam_total_inr=0.001)
+    limits[cap] = 0.0001
+    with connect() as db:
+        legacy_id = transition("reserve", dict(request_data, limits=limits))["id"]
+        db.execute(
+            """
+            insert into public.ai_dispatches
+                (request_id, attempt_number, provider, model, tokens, ceiling_rate)
+            values (%s, 1, 'openai', 'legacy', 100, 1000000)
+            """,
+            (legacy_id,),
+        )
+        transition("finish", {"id": legacy_id, "state": "success"})
+
+        candidates = []
+        for feature, model, tokens in (
+            ("rag_chat", "sarvam-105b-conversations", 100),
+            ("embeddings", "embeddinggemma-2", 25),
+        ):
+            data = dict(
+                request_data,
+                actor_id=str(uuid4()),
+                tokens=tokens,
+                feature=feature,
+                limits=limits,
+            )
+            key = transition("reserve", data)["id"]
+            candidates.append(
+                {
+                    "id": key,
+                    "provider": "sarvam",
+                    "model": model,
+                    "tokens": tokens,
+                    "limits": limits,
+                }
+            )
+        with ProcessPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(transition, ["dispatch"] * 2, candidates))
+        winner = next(
+            i for i, result in enumerate(results) if result == {"attempt_number": 1}
+        )
+        loser = candidates[1 - winner]
+        denied = results[1 - winner]
+        assert denied["state"] == "rate_limited"
+        if cap == "sarvam_month_inr":
+            assert datetime.fromisoformat(denied["reset_at"]).day == 1
+        else:
+            assert denied["reset_at"] is None
+
+        assert transition("dispatch", dict(loser, provider="groq", model="test")) == {
+            "attempt_number": 1
+        }
+        db.execute(
+            """
+            update public.ai_dispatches
+            set created_at = (date_trunc('month', now() at time zone 'UTC')
+                at time zone 'UTC') - interval '1 minute'
+            where request_id = %s
+            """,
+            (candidates[winner]["id"],),
+        )
+        retry = transition("dispatch", loser)
+        if cap == "sarvam_month_inr":
+            assert retry == {"attempt_number": 2}
+            assert db.execute(
+                """
+                select model, ceiling_rate from public.ai_dispatches
+                where request_id in (%s, %s) and provider = 'sarvam' order by model
+                """,
+                (candidates[0]["id"], candidates[1]["id"]),
+            ).fetchall() == [("embeddinggemma-2", 4), ("sarvam-105b-conversations", 1)]
+        else:
+            assert retry == {"state": "rate_limited", "reset_at": None}
+
+
+def test_sarvam_dispatch_fails_closed(request_data):
+    key = transition("reserve", request_data)["id"]
+    params = {
+        "id": key,
+        "provider": "sarvam",
+        "model": "sarvam-105b",
+        "tokens": 100,
+        "limits": request_data["limits"],
+    }
+    for provider in (None, "openai", "unknown"):
+        assert transition("dispatch", dict(params, provider=provider)) == {
+            "error": "invalid_provider"
+        }
+    for model in (None, "embeddinggemma-2", "unknown"):
+        assert transition("dispatch", dict(params, model=model)) == {
+            "error": "invalid_model"
+        }
+    for missing_key in ("sarvam_month_inr", "sarvam_total_inr", "sarvam_text_rate"):
+        limits = dict(params["limits"])
+        del limits[missing_key]
+        assert (
+            transition("dispatch", dict(params, limits=limits))["state"]
+            == "rate_limited"
+        )
+    for invalid in (0, -1, "NaN", "Infinity"):
+        limits = dict(params["limits"], sarvam_total_inr=invalid)
+        assert (
+            transition("dispatch", dict(params, limits=limits))["state"]
+            == "rate_limited"
+        )
+    assert transition("dispatch", params) == {"attempt_number": 1}
 
 
 def test_atomic_draft_and_revision_guard(request_data):
@@ -254,8 +369,6 @@ def test_history_dependency_over_real_roles(request_data, monkeypatch):
 
 
 def test_utc_reset_and_shared_student_burst(request_data):
-    from datetime import datetime, timedelta, timezone
-
     data = dict(request_data, tokens=10)
     limits = data["limits"]
     for i in range(5):

@@ -46,7 +46,7 @@ CI runs frontend lint, type checks and build, plus backend compilation and pytes
 1. Provision a dedicated `GROQ_API_KEY` on the backend. Copy only verified Groq model IDs into `LLM_GROQ_MODEL_FAST` and `LLM_GROQ_MODEL_STRONG`. Never reuse a generic provider key. Leave external fallback disabled pending privacy, quality, contract and cost review.
 2. Check both IDs against the Groq account. With synthetic text, verify a strict summary and quiz, incremental chat delivery, final usage and draft review. Confirm the usage log migration is present before relying on telemetry.
 3. After cutover remove `LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL_FAST`, `LLM_MODEL_STRONG` and `LLM_MAX_INPUT_CHARS` from the deployment. The application ignores these settings.
-4. To roll back generation, disable fallback and unset the Groq key. Redeploy and verify manual drafts and published reads.
+4. To roll back generation, disable Sarvam and unset the Groq key. Redeploy and verify manual drafts and published reads.
 
 ## Staging access
 
@@ -81,15 +81,15 @@ Chat defaults to off. Apply the document index migrations and
 run `npx playwright install chromium` and `npm run test:chat`. The chat fixture
 uses synthetic accounts and avoids the main test project's account seeding.
 
-Before a pilot, obtain approval for Groq processing and 30-day inactive-chat
+Before a pilot, obtain approval for the selected provider?s processing and 30-day inactive-chat
 retention. Schedule a daily service-role call to
 `supabase.rpc("purge_inactive_ai_chats", {}).execute()` and monitor its result.
 This removes inactive conversations and their messages, including conversations
 on current documents. Owners can delete chats immediately. Usage accounting
 survives deletion. Chat sends the title, question, up to three completed
-exchanges and selected passages to Groq. It has no secondary provider.
+exchanges and selected passages to Groq by default or Sarvam when explicitly selected. It has no secondary provider.
 
-Set `AI_CHAT_ENABLED=true` on the backend with the approved Groq key and limits.
+Set `AI_CHAT_ENABLED=true` on the backend with the approved provider key and limits.
 Deploy the updated service worker before testing private reads. Verify
 `GET /api/v1/ai/status` and test one indexed and one unindexed approved document
 through the staging proxy. Inspect a POST in the browser network panel to confirm
@@ -141,7 +141,7 @@ so approval and revision checks continue to invalidate stale evidence.
 
 ## Tutor Lab
 
-Apply `20261228000003_ai_tutor.sql` after the chat migration. Run the backend suite against a disposable local database and verify the tutor routes with synthetic material. Confirm Groq processing and the pilot limits before enabling `AI_TUTOR_ENABLED`. Chat can remain disabled. Tutor requests reserve up to 6,000 input and 2,000 output tokens, with the provider dispatch checked against the fitted request. The shared student quota counts each action.
+Apply `20261228000003_ai_tutor.sql` after the chat migration. Run the backend suite against a disposable local database and verify the tutor routes with synthetic material. Confirm the selected provider?s processing and the pilot limits before enabling `AI_TUTOR_ENABLED`. Chat can remain disabled. Tutor requests reserve up to 6,000 input and 2,000 output tokens, with the provider dispatch checked against the fitted request. The shared student quota counts each action.
 
 The service checks expiry at read time and clears expired sets during practice creation. Schedule the following maintenance query as database owner or service role to remove expired questions and rubrics even during idle periods.
 
@@ -151,18 +151,24 @@ delete from public.ai_tutor_practice_sets where expires_at <= statement_timestam
 
 Keep `AI_GRADING_ENABLED` off until reviewers have checked at least 30 rubric-scored responses, including partial and adversarial answers, with at least 80% within one point of consensus. Review generated MCQs for ambiguous choices. Disable grading independently if quality drops. Disable Tutor Lab to stop all three actions. Neither switch affects published materials or existing study progress.
 
+## Sarvam rollout
+
+1. Keep Groq configured. Apply the PR6 migrations through `20261229000001_search_excerpt_windows.sql`, then `20261229000002_sarvam_admission.sql` and `20261229000003_sarvam_vectors.sql`. The last migration needs pgvector to install the semantic branch. Existing vectors are retained separately. If pgvector was absent, apply the vector migration after installing it.
+2. Deploy the API and frontend together so the chat and tutor disclosures match the selected provider. Remove retired `LLM_FALLBACK_*`, `AI_FALLBACK_*`, `EMBEDDINGS_API_KEY`, `EMBEDDINGS_BASE_URL`, `EMBEDDINGS_MODEL`, `EMBEDDINGS_DIMENSIONS` and both USD embedding limits. Preserve `LLM_GROQ_MODEL_*`. The `openai/` prefix identifies the model on Groq.
+3. Set `SARVAM_API_KEY`, `SARVAM_ENABLED=true` and both positive INR budgets from [the environment guide](ENV_VARS.md). Start with `SARVAM_TASKS=["summary"]` on staging and a synthetic document. Verify a valid draft, usage, and rejection at the cap. Select chat or tutor tasks only after testing their output and approving the provider for student data. Keep grading on its calibrated model.
+4. Budget calculations use the higher text rate for all text tokens and keep the reservation when usage is unknown. Sarvam usage has no USD estimate. These ceilings cover calls recorded in this database only. Use identical ceilings on the API and worker and split available credit across independent databases. Check remaining credits in Sarvam. HTTP 402 pauses Sarvam locally for five minutes.
+5. To roll back, set `SARVAM_ENABLED=false` on API and worker. Text routes return to Groq and search returns keyword matches. Keep the migrations and billing history.
+
 ## Optional semantic search
 
 Apply `20261228000004_hybrid_search.sql` for global `query_embedding` admission and the bug-fixed `search_documents_hybrid` RPC. Apply `20261229000000_optional_vector_search.sql` only on PostgreSQL/Supabase databases where `pgvector` is available (fresh lexical-only installs skip it cleanly).
 
-Backfilling embeddings is separate from lexical indexing and requires `--confirm-paid`, `INDEX_DATABASE_URL`, `EMBEDDINGS_ENABLED=true`, a dedicated `EMBEDDINGS_API_KEY`, `EMBEDDINGS_BASE_URL=https://api.openai.com/v1`, and positive `EMBEDDINGS_MONTHLY_USD` / `EMBEDDINGS_MAX_USD_PER_MILLION`:
+Backfilling requires the same Sarvam settings as the API, `EMBEDDINGS_ENABLED=true`, and `INDEX_DATABASE_URL` in the indexing environment. Use the same Supabase project for admission and indexing. Rebuild from approved chunks with the new model before enabling paid search. Run from `backend`. The second command spends credits.
 
 ```sh
 python -m scripts.backfill_document_embeddings --limit 5 --dry-run
 python -m scripts.backfill_document_embeddings --limit 5 --confirm-paid
 ```
-
-Apply `20261229000001_search_excerpt_windows.sql` after the optional vector migration on both lexical and vector installations. It updates the installed search function without rebuilding document indexes.
 
 Set the backend-only `AI_SEARCH_PILOT_USER_IDS` to a JSON array of approved pilot account UUIDs. The default `[]` prevents all paid query embeddings. Accounts outside the list receive ordinary keyword results. The list does not authorize or restrict the separate backfill CLI.
 

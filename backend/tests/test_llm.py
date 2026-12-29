@@ -22,7 +22,7 @@ def usage(monkeypatch):
     monkeypatch.setenv("LLM_BASE_URL", "https://stale.test")
     for name in Settings.model_fields:
         if name.startswith(
-            ("GROQ_", "LLM_GROQ_", "LLM_FALLBACK_", "EMBEDDINGS_", "AI_FALLBACK_", "AI_HYBRID_", "AI_SEARCH_")
+            ("GROQ_", "LLM_GROQ_", "SARVAM_", "EMBEDDINGS_", "AI_HYBRID_", "AI_SEARCH_")
         ):
             monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(
@@ -65,6 +65,14 @@ def admission():
         llm.ai_admission.current.reset(token)
 
 
+def _enable_sarvam(*tasks):
+    llm.settings.SARVAM_ENABLED = True
+    llm.settings.SARVAM_API_KEY = "sarvam-key"
+    llm.settings.SARVAM_TASKS = frozenset(tasks)
+    llm.settings.SARVAM_MONTHLY_BUDGET_INR = 25
+    llm.settings.SARVAM_TOTAL_BUDGET_INR = 90
+
+
 def _install(monkeypatch, *script, groq="groq-key", fallback=False):
     recorder = []
     remaining = list(script)
@@ -85,13 +93,9 @@ def _install(monkeypatch, *script, groq="groq-key", fallback=False):
 
     monkeypatch.setattr(llm, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handle)))
     llm.settings.GROQ_API_KEY = groq
-    llm.settings.LLM_FALLBACK_API_KEY = "fallback-key"
-    llm.settings.LLM_FALLBACK_BASE_URL = "https://api.openai.com/v1/"
-    llm.settings.LLM_FALLBACK_MODEL = "gpt-5.4-mini"
     if fallback:
-        llm.settings.LLM_FALLBACK_ENABLED = True
-        llm.settings.AI_FALLBACK_MONTHLY_USD = 1
-        llm.settings.AI_FALLBACK_MAX_USD_PER_MILLION = 5
+        _enable_sarvam()
+        llm.settings.SARVAM_FALLBACK_ENABLED = True
     return recorder
 
 
@@ -281,14 +285,14 @@ async def test_outage(monkeypatch, enabled, usage, admission):
     assert "secret" not in str(usage)
     if enabled:
         assert result.used_fallback and len(calls) == 2
-        assert calls[1]["url"] == "https://api.openai.com/v1/chat/completions"
-        assert calls[1]["headers"]["Authorization"] == "Bearer fallback-key"
+        assert calls[1]["url"] == "https://api.sarvam.ai/v2/chat/completions"
+        assert calls[1]["headers"]["api-subscription-key"] == "sarvam-key"
+        assert "Authorization" not in calls[1]["headers"]
         body = calls[1]["body"]
-        assert body["model"] == "gpt-5.4-mini"
-        assert (
-            not {"reasoning_effort", "include_reasoning", "reasoning_format", "temperature"}
-            & body.keys()
-        )
+        assert body["model"] == "sarvam-105b"
+        assert body["max_tokens"] == llm.budget.STRUCTURED_OUTPUT
+        assert body["reasoning_effort"] is None
+        assert not {"max_completion_tokens", "include_reasoning", "temperature"} & body.keys()
         assert body["response_format"] == calls[0]["body"]["response_format"]
         assert [row["status"] for row in usage] == ["error", "success"]
         assert [row["is_fallback"] for row in usage] == [False, True]
@@ -420,20 +424,19 @@ async def test_fenced_json_and_override(monkeypatch):
 @pytest.mark.parametrize(
     "name,value",
     [
-        ("BASE_URL", "http://api.openai.com/v1"),
-        ("BASE_URL", "https://api.openai.com.evil.test/v1"),
         ("API_KEY", ""),
-        ("MODEL", None),
-        ("MODEL", "other"),
+        ("API_KEY", "groq-key"),
+        ("ENABLED", False),
+        ("FALLBACK_ENABLED", False),
     ],
 )
 def test_fallback_allowlist(monkeypatch, name, value):
     _install(monkeypatch, fallback=True)
-    monkeypatch.setattr(llm.settings, "LLM_FALLBACK_" + name, value)
+    monkeypatch.setattr(llm.settings, "SARVAM_" + name, value)
     assert llm.status_info()["providers"] == ["groq"]
 
 
-@pytest.mark.parametrize("setting", ["AI_FALLBACK_MONTHLY_USD", "AI_FALLBACK_MAX_USD_PER_MILLION"])
+@pytest.mark.parametrize("setting", ["SARVAM_MONTHLY_BUDGET_INR", "SARVAM_TOTAL_BUDGET_INR"])
 def test_fallback_requires_positive_limits(monkeypatch, setting):
     _install(monkeypatch, fallback=True)
     monkeypatch.setattr(llm.settings, setting, 0)
@@ -595,10 +598,7 @@ async def test_fallback_cannot_retry_invalid_data(monkeypatch):
 async def test_paid_calls_fail_when_admission_is_missing(monkeypatch, method, usage):
     calls = _install(monkeypatch)
     llm.settings.EMBEDDINGS_ENABLED = True
-    llm.settings.EMBEDDINGS_BASE_URL = "https://api.openai.com/v1"
-    llm.settings.EMBEDDINGS_API_KEY = "embed-key"
-    llm.settings.EMBEDDINGS_MONTHLY_USD = 1.0
-    llm.settings.EMBEDDINGS_MAX_USD_PER_MILLION = 0.02
+    _enable_sarvam()
     token = llm.ai_admission.current.set(None)
     try:
         with pytest.raises(HTTPException) as exc:
@@ -635,7 +635,7 @@ async def test_denied_retry_does_not_dispatch_or_log_second_attempt(monkeypatch,
 
 @pytest.mark.asyncio
 async def test_embedding_attempt_uses_provider_usage(monkeypatch, admission, usage):
-    vec = [0.5] + [0.0] * 1535
+    vec = [0.5] + [0.0] * 767
     calls = _install(
         monkeypatch,
         httpx.Response(
@@ -647,47 +647,83 @@ async def test_embedding_attempt_uses_provider_usage(monkeypatch, admission, usa
         ),
     )
     llm.settings.EMBEDDINGS_ENABLED = True
-    llm.settings.EMBEDDINGS_BASE_URL = "https://api.openai.com/v1/"
-    llm.settings.EMBEDDINGS_API_KEY = "embed-key"
-    llm.settings.EMBEDDINGS_MONTHLY_USD = 1.0
-    llm.settings.EMBEDDINGS_MAX_USD_PER_MILLION = 0.02
+    _enable_sarvam()
 
     assert await llm.embed_texts(["doc"], feature="query_embedding") == [vec]
-    assert calls[0]["url"] == "https://api.openai.com/v1/embeddings"
+    assert calls[0]["url"] == "https://api.sarvam.ai/v2/embeddings"
+    assert calls[0]["body"] == {"model": "embeddinggemma-2", "input": ["task: search result | query: doc"]}
+    assert calls[0]["headers"]["api-subscription-key"] == "sarvam-key"
     provider, model, reserved_tokens = admission.dispatches[0]
-    assert (provider, model) == ("openai", "text-embedding-3-small")
+    assert (provider, model) == ("sarvam", "embeddinggemma-2")
     assert reserved_tokens >= len(calls[0]["body"]["input"][0].encode())
     assert admission.accounts == [(1, {"prompt_tokens": 2, "total_tokens": 2})]
     assert usage[0]["feature"] == "query_embedding"
     assert usage[0]["is_fallback"] is False
-    assert llm.embedding_profile() == "openai:text-embedding-3-small:v1:1536"
+    assert llm.embedding_profile() == "sarvam:embeddinggemma-2:v1:768"
 
 
 def test_embeddings_configured_rejects_unsafe_or_shared_settings():
-    llm.settings.GROQ_API_KEY = "shared-key"
+    _enable_sarvam()
+    assert not llm.embeddings_configured()
     llm.settings.EMBEDDINGS_ENABLED = True
-    llm.settings.EMBEDDINGS_API_KEY = "shared-key"
-    llm.settings.EMBEDDINGS_BASE_URL = "https://api.openai.com/v1"
-    llm.settings.EMBEDDINGS_MONTHLY_USD = 1.0
-    llm.settings.EMBEDDINGS_MAX_USD_PER_MILLION = 0.02
-    assert not llm.embeddings_configured()
+    assert llm.embeddings_configured()
+    llm.settings.GROQ_API_KEY = llm.settings.SARVAM_API_KEY
     assert llm.embedding_profile() is None
-
-    llm.settings.EMBEDDINGS_API_KEY = "embed-key"
-    llm.settings.EMBEDDINGS_BASE_URL = "http://api.openai.com/v1"
+    llm.settings.GROQ_API_KEY = "other"
+    llm.settings.SARVAM_MONTHLY_BUDGET_INR = 0
     assert not llm.embeddings_configured()
 
-    llm.settings.EMBEDDINGS_BASE_URL = "https://api.openai.com/v1"
-    llm.settings.EMBEDDINGS_DIMENSIONS = 768
-    assert not llm.embeddings_configured()
 
-    llm.settings.EMBEDDINGS_DIMENSIONS = 1536
-    llm.settings.EMBEDDINGS_MONTHLY_USD = 0
-    assert not llm.embeddings_configured()
+@pytest.mark.asyncio
+async def test_sarvam_document_prefix_and_dimension(monkeypatch):
+    calls = _install(monkeypatch, httpx.Response(200, json={
+        "data": [{"index": 0, "embedding": [1.0] * 1536}]
+    }))
+    _enable_sarvam()
+    llm.settings.EMBEDDINGS_ENABLED = True
+    assert await llm.embed_texts(["chapter"]) is None
+    assert calls[0]["body"]["input"] == ["title: none | text: chapter"]
 
-    llm.settings.EMBEDDINGS_MONTHLY_USD = 1.0
-    llm.settings.EMBEDDINGS_ENABLED = False
-    assert not llm.embeddings_configured()
+
+@pytest.mark.asyncio
+async def test_sarvam_primary_by_task(monkeypatch, admission):
+    calls = _install(monkeypatch, _ok(_SUMMARY, model="sarvam-105b"))
+    _enable_sarvam("summary", "tutor_explain", "tutor_practice", "triage")
+    result = await llm.summarise_document("source")
+    assert result.provider == "sarvam" and not result.used_fallback
+    assert calls[0]["body"]["response_format"]["type"] == "json_schema"
+    assert admission.dispatches[0][:2] == ("sarvam", "sarvam-105b")
+    assert llm.status_info()["task_models"]["tutor_grade"] == "openai/gpt-oss-120b"
+    assert llm.status_info()["task_models"]["triage"] == "sarvam-105b"
+
+
+@pytest.mark.asyncio
+async def test_sarvam_stream(monkeypatch, admission):
+    wire = (
+        'data: {"choices":[{"delta":{"reasoning_content":"private"}}]}\n\n'
+        + _DELTA + 'data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\n'
+        'data: {"choices":[],"usage":{"prompt_tokens":9,"completion_tokens":2,"total_tokens":11}}\n\n'
+        'data: [DONE]\n\n'
+    )
+    calls = _install(monkeypatch, httpx.Response(200, text=wire))
+    _enable_sarvam("rag_chat")
+    events = [e async for e in llm.stream_chat_completion(_QUESTION, passages=["source"])]
+    assert [e.text for e in events] == ["hi", ""]
+    assert events[-1].total_tokens == 11
+    assert admission.dispatches[0][:2] == ("sarvam", "sarvam-105b-conversations")
+    assert calls[0]["body"]["max_tokens"] == 800
+    assert "reasoning_effort" not in calls[0]["body"]
+
+
+@pytest.mark.asyncio
+async def test_exhausted_sarvam_credits_do_not_retry_or_block_groq(monkeypatch):
+    calls = _install(monkeypatch, httpx.Response(402), _ok(_SUMMARY))
+    _enable_sarvam("quiz")
+    llm.settings.EMBEDDINGS_ENABLED = True
+    assert (await llm.generate_quiz("source")).status == 402
+    assert await llm.embed_texts(["chapter"]) is None
+    assert (await llm.summarise_document("source")).provider == "groq"
+    assert len(calls) == 2
 
 
 @pytest.mark.parametrize(
@@ -719,3 +755,35 @@ def test_validate_embedding_vectors_reorders_by_index_and_formats_pgvector():
     vectors = llm._validate_embedding_vectors(envelope, 2, 2)
     assert vectors == [[1.0, -0.5], [0.0, 2.0]]
     assert llm.format_pgvector(vectors[0]) == "[1.0,-0.5]"
+
+def test_render_sarvam_configuration(monkeypatch):
+    from app.config import Settings
+
+    for key, value in {
+        "GROQ_API_KEY": "synthetic-groq",
+        "SARVAM_ENABLED": "true",
+        "SARVAM_API_KEY": "synthetic-sarvam",
+        "SARVAM_TASKS": '["summary","tutor_explain"]',
+        "SARVAM_MONTHLY_BUDGET_INR": "25",
+        "SARVAM_TOTAL_BUDGET_INR": "90",
+        "EMBEDDINGS_ENABLED": "true",
+        "LLM_FALLBACK_ENABLED": "true",
+        "LLM_FALLBACK_API_KEY": "retired",
+        "EMBEDDINGS_DIMENSIONS": "1536",
+    }.items():
+        monkeypatch.setenv(key, value)
+    settings = Settings(_env_file=None, DATABASE_URL="test", SECRET_KEY="test")
+    monkeypatch.setattr(llm, "settings", settings)
+    monkeypatch.setattr(llm.ai_admission, "settings", settings)
+    routes = llm.status_info()["task_models"]
+    assert routes["summary"] == routes["tutor_explain"] == "sarvam-105b"
+    assert [target.label for target in llm._targets("quiz")] == ["groq"]
+    assert llm.embedding_profile() == "sarvam:embeddinggemma-2:v1:768"
+    limits = llm.ai_admission._limits()
+    assert limits["sarvam_month_inr"] == 25
+    assert limits["sarvam_total_inr"] == 90
+    assert limits["sarvam_embedding_rate"] == 2
+    assert limits["sarvam_text_rate"] == 25
+    settings.SARVAM_ENABLED = False
+    assert llm.status_info()["providers"] == ["groq"]
+    assert not llm.embeddings_configured()

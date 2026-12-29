@@ -37,28 +37,24 @@ Do not commit `.env`, `.env.*`, `*.env`, service-role keys, private signing keys
 | `GROQ_API_KEY` | Optional | Enables draft generation at `https://api.groq.com/openai/v1`. Without a key, admins can still paste and publish validated JSON. |
 | `LLM_GROQ_MODEL_FAST` | Optional | Defaults to `openai/gpt-oss-20b` for summaries, chat, explanations and triage. |
 | `LLM_GROQ_MODEL_STRONG` | Optional | Defaults to `openai/gpt-oss-120b` for flashcards, quiz, practice and grading. |
-| `LLM_FALLBACK_ENABLED` | Optional | Defaults to false. Enabling authorizes a second processor for curated drafts only. Requires the three provider settings below, both positive fallback limits and a configured Groq key. |
-| `LLM_FALLBACK_API_KEY` | Optional | Separate OpenAI credential. |
-| `LLM_FALLBACK_BASE_URL` | Optional | Only `https://api.openai.com/v1` is accepted. |
-| `LLM_FALLBACK_MODEL` | Optional | Only `gpt-5.4-mini` is accepted. |
+| `SARVAM_ENABLED` | Optional | Defaults to false. Enables the selected Sarvam routes using the fixed `https://api.sarvam.ai/v2` endpoint. |
+| `SARVAM_API_KEY` | Backend and embedding worker | Dedicated Sarvam credential. Never reuse the Groq key or expose it to the browser. |
+| `SARVAM_TASKS` | Optional | JSON array, default `[]`. Select from `summary`, `flashcards`, `quiz`, `triage`, `rag_chat`, `tutor_explain`, `tutor_practice`, `tutor_grade`. Chat uses `sarvam-105b-conversations`. Other selected tasks use `sarvam-105b`. Unselected text tasks stay on Groq. |
+| `SARVAM_FALLBACK_ENABLED` | Optional | Default false. Allows one Sarvam retry on Groq timeout or outage for curated summaries, flashcards and quizzes only. No automatic provider switch for student interactions. |
+| `SARVAM_MONTHLY_BUDGET_INR`, `SARVAM_TOTAL_BUDGET_INR` | Required for Sarvam | Both default to 0. Set positive UTC monthly and cumulative INR ceilings on the same database for all text, query and backfill calls. Preserve dispatch history. |
+| `SARVAM_TEXT_MAX_INR_PER_MILLION`, `SARVAM_EMBEDDING_MAX_INR_PER_MILLION` | Optional | Conservative ceilings per million tokens, default 25 for text and 2 for embeddings. Review [Sarvam rates](https://docs.sarvam.ai/api/getting-started/pricing) before deployment and at the end of the 2026 introductory period. Increase if needed. |
 | `AI_CHAT_ENABLED` | Optional | Enables signed-in document chat. Defaults to false. |
-| `AI_TUTOR_ENABLED` | Optional | Enables Tutor Lab explanations and practice independently of chat. Defaults to false. Requires both Groq models and the tutor migration. |
+| `AI_TUTOR_ENABLED` | Optional | Enables Tutor Lab explanations and practice independently of chat. Defaults to false. Requires configured explanation and practice routes and the tutor migration. |
 | `AI_GRADING_ENABLED` | Optional | Enables formative short-answer grading within Tutor Lab. Defaults to false. Keep off until calibration passes. |
 | `AI_HYBRID_SEARCH_ENABLED` | Optional | Enables authenticated `POST /api/v1/ai/search/hybrid` and the opt-in Command Palette Semantic toggle. Defaults to false. Default visitor search remains keyword-only. |
 | `AI_SEARCH_PILOT_USER_IDS` | Optional | JSON array of authenticated user UUIDs eligible for paid query embeddings, e.g. `["00000000-0000-4000-8000-000000000001"]`. Defaults to `[]`. Everyone else receives ordinary keyword results. Keep this setting server-side. |
-| `EMBEDDINGS_ENABLED` | Optional | Enables paid OpenAI embeddings for hybrid search and the embedding backfill CLI. Defaults to false. |
-| `EMBEDDINGS_API_KEY` | Optional | Dedicated OpenAI credential for embeddings; must not reuse `GROQ_API_KEY`. |
-| `EMBEDDINGS_BASE_URL` | Optional | Only `https://api.openai.com/v1` is accepted. |
-| `EMBEDDINGS_MODEL` | Optional | Defaults to `text-embedding-3-small`. Changing requires a new embedding backfill build. |
-| `EMBEDDINGS_MODEL_VERSION` | Optional | Partition version included in `embedding_profile` (defaults to `v1`). |
-| `EMBEDDINGS_DIMENSIONS` | Optional | Defaults to `1536` (must match the SQL `vector(1536)` column). |
-| `EMBEDDINGS_MONTHLY_USD`, `EMBEDDINGS_MAX_USD_PER_MILLION` | Optional | Dedicated monthly USD cap and verified upper bound per million input tokens for `embeddings` and `query_embedding`. Both default to `0` (blocking embedding calls). |
+| `EMBEDDINGS_ENABLED` | Optional | Defaults to false. Requires Sarvam credentials, switch and both caps. Uses `embeddinggemma-2` with 768 dimensions for search and backfill. |
+| `EMBEDDINGS_MODEL_VERSION` | Optional | Defaults to `v1`. Changing this partition requires a new backfill. |
 | `AI_DAILY_REQUEST_LIMIT_PER_USER` | Optional | 5 student actions per UTC day. One active action per actor and up to 5 student actions per rolling minute. |
 | `AI_SEARCH_DAILY_LIMIT_PER_USER`, `AI_SEARCH_RPM_PER_USER` | Optional | Separate per-actor UTC daily (default `30`) and rolling-minute (default `10`) limits for paid query embeddings. Never consumes chat/tutor allowance. |
 | `AI_ADMIN_DAILY_LIMIT`, `AI_INDEX_DAILY_LIMIT` | Optional | Separate per-actor UTC daily ceilings, both default to 20. |
 | `AI_MONTHLY_TOKEN_BUDGET` | Optional | 5,000,000 shared tokens per UTC calendar month. Zero stops new reservations. |
 | `AI_GROQ_RPM`, `AI_GROQ_RPD`, `AI_GROQ_TPM`, `AI_GROQ_TPD` | Optional | Shared across models. Pilot defaults 10, 100, 8000, 200000. Reduce for other consumers and verify against the account. |
-| `AI_FALLBACK_MONTHLY_USD`, `AI_FALLBACK_MAX_USD_PER_MILLION` | Optional | Both default to zero, blocking non-Groq LLM fallback dispatches. Set a monthly USD cap and a verified upper bound on **either** input or output USD per million tokens for every allowed alternate. |
 | `R2_ACCOUNT_ID` | Upload/delete required | Cloudflare account ID used to construct the R2 S3 endpoint |
 | `R2_ACCESS_KEY_ID` | Upload/delete required | R2 API access key |
 | `R2_SECRET_ACCESS_KEY` | Upload/delete required | R2 API secret |

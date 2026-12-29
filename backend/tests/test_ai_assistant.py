@@ -96,10 +96,17 @@ def test_public_boundary(test_client):
         "tutor",
         "grading",
         "hybrid_search",
+        "sarvam_tasks",
     }
     assert test_client.get(ROOT + "/quota").status_code == 401
     assert test_client.post(URL, json=QUESTION).status_code == 401
     assert test_client.get(ROOT + "/admin/usage").status_code == 401
+
+
+def test_student_provider_disclosure(test_client, monkeypatch):
+    monkeypatch.setattr(chat.settings, "SARVAM_ENABLED", True)
+    monkeypatch.setattr(chat.settings, "SARVAM_TASKS", frozenset({"rag_chat", "tutor_grade", "triage"}))
+    assert test_client.get(ROOT + "/status").json()["sarvam_tasks"] == ["rag_chat", "tutor_grade"]
 
 
 def test_indexed_packing_preserves_anchor_and_excludes_dropped_labels(setup):
@@ -345,6 +352,7 @@ def test_tutor_switches(test_client, tutor, monkeypatch):
         "tutor": True,
         "grading": False,
         "hybrid_search": False,
+        "sarvam_tasks": [],
     }
     assert post_tutor(test_client, "grade", answer="a", question="q").status_code == 503
     monkeypatch.setattr(chat.settings, "AI_TUTOR_ENABLED", False)

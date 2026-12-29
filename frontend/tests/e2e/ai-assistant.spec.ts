@@ -6,7 +6,7 @@ test.beforeEach(async ({ page }) => {
   await page.route("https://test.supabase.invalid/**", route => route.fulfill({
     json: route.request().url().includes("document_ai_content") ? [] : { full_name: "Test" },
   }));
-  await page.route("**/api/v1/ai/status", route => route.fulfill({ json: { chat: true } }));
+  await page.route("**/api/v1/ai/status", route => route.fulfill({ json: { chat: true, sarvam_tasks: ["rag_chat"] } }));
   await page.route("**/api/v1/ai/quota", route => route.fulfill({ json: { remaining: 4, limit: 5 } }));
   await page.route("**/chat/sessions", route => route.fulfill({ json: { items: [], next_cursor: null } }));
   await page.goto("/");
@@ -32,6 +32,7 @@ test("published summary remains in HTML and hidden chat makes no private request
   expect(reads).toBe(0);
   await page.getByText("Ask about this document", { exact: true }).click();
   await expect(page.getByRole("textbox")).toBeVisible();
+  await expect(page.getByText(/Sarvam AI processes your question/)).toBeVisible();
   await expect.poll(() => reads).toBeGreaterThan(0);
 });
 

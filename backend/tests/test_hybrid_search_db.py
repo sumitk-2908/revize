@@ -9,29 +9,30 @@ from psycopg.conninfo import conninfo_to_dict
 from psycopg.errors import InsufficientPrivilege
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-
 from scripts.backfill_document_embeddings import write_generation_embeddings
 
 DSN = os.getenv("AI_TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DSN, reason="requires dedicated local Postgres")
 
-PROFILE_A = "openai:text-embedding-3-small:v1:1536"
-PROFILE_B = "openai:text-embedding-3-small:v2:1536"
+PROFILE_A = "sarvam:embeddinggemma-2:v1:768"
+PROFILE_B = "sarvam:embeddinggemma-2:v2:768"
+LEGACY_PROFILE = "openai:text-embedding-3-small:v1:1536"
 
 
-def _vec(first: float, second: float = 0.0) -> str:
-    return "[" + ",".join([repr(first), repr(second), *(["0.0"] * 1534)]) + "]"
+def _vec(first: float, dimensions: int = 768) -> str:
+    return "[" + ",".join([repr(first), *(["0.0"] * (dimensions - 1))]) + "]"
 
 
-def _has_vector_column(db) -> bool:
+def _has_vector_column(db, column: str) -> bool:
     return bool(
         db.execute(
             """
             SELECT 1 FROM pg_catalog.pg_attribute a
             WHERE a.attrelid = 'public.document_chunks'::regclass
-              AND a.attname = 'embedding'
+              AND a.attname = %s
               AND NOT a.attisdropped
-            """
+            """,
+            (column,),
         ).fetchone()
     )
 
@@ -50,7 +51,8 @@ def test_search_rpc_is_service_role_only():
             db.execute("RESET ROLE")
 
 
-def test_query_embedding_admission_isolation_and_usd_caps():
+@pytest.mark.parametrize("cap", ["sarvam_month_inr", "sarvam_total_inr"])
+def test_query_embedding_admission_isolation_and_inr_caps(cap):
     actor = str(uuid4())
     limits = {
         "student": 1,
@@ -63,9 +65,11 @@ def test_query_embedding_admission_isolation_and_usd_caps():
         "tpd": 1000,
         "usd": 0.00001,
         "rate": 1,
-        "emb_usd": 0.0001,
-        "emb_rate": 1,
+        "sarvam_month_inr": 1,
+        "sarvam_total_inr": 1,
+        "sarvam_embedding_rate": 1,
     }
+    limits[cap] = 0.0001
     with _connect() as db, db.transaction(force_rollback=True):
         doc = db.execute(
             """
@@ -76,6 +80,28 @@ def test_query_embedding_admission_isolation_and_usd_caps():
             (f"https://example.invalid/{uuid4()}",),
         ).fetchone()
         db.execute("SET LOCAL ROLE service_role")
+
+        # A prior OpenAI embedding remains charged in the token ledger.
+        db.execute(
+            """
+            WITH legacy_request AS (
+                INSERT INTO public.ai_requests (
+                    actor_id, client_request_id, feature, allowance, fingerprint, day_start,
+                    month_start, reserved_tokens, charged_tokens, state, expires_at
+                )
+                VALUES (%s, %s, 'query_embedding', 'search', 'legacy-query',
+                        (now() AT TIME ZONE 'UTC')::date,
+                        date_trunc('month', now() AT TIME ZONE 'UTC')::date,
+                        0, 100, 'success', now())
+                RETURNING id
+            )
+            INSERT INTO public.ai_dispatches (
+                request_id, attempt_number, provider, model, tokens, ceiling_rate
+            )
+            SELECT id, 1, 'openai', 'text-embedding-3-small', 100, 1 FROM legacy_request
+            """,
+            (str(uuid4()), str(uuid4())),
+        )
 
         # Start an active student chat reservation.
         chat_res = db.execute(
@@ -121,8 +147,8 @@ def test_query_embedding_admission_isolation_and_usd_caps():
                 Jsonb(
                     {
                         "id": q1["id"],
-                        "provider": "openai",
-                        "model": "text-embedding-3-small",
+                        "provider": "sarvam",
+                        "model": "embeddinggemma-2",
                         "tokens": 50,
                         "limits": limits,
                     }
@@ -135,7 +161,7 @@ def test_query_embedding_admission_isolation_and_usd_caps():
             (Jsonb({"id": q1["id"], "state": "success"}),),
         )
 
-        # Second query embedding succeeds (even though student=1 and fallback usd=0.00001).
+        # The second search reservation uses the separate search allowance.
         q2 = db.execute(
             "SELECT public.ai_transition('reserve', %s) AS r",
             (
@@ -152,15 +178,15 @@ def test_query_embedding_admission_isolation_and_usd_caps():
             ),
         ).fetchone()["r"]
         assert q2["state"] == "reserved"
-        # Exceeds emb_usd (50 + 60 = 110 > 100 tokens at rate 1).
+        # The two Sarvam dispatches would cost 0.00011 INR.
         d2 = db.execute(
             "SELECT public.ai_transition('dispatch', %s) AS r",
             (
                 Jsonb(
                     {
                         "id": q2["id"],
-                        "provider": "openai",
-                        "model": "text-embedding-3-small",
+                        "provider": "sarvam",
+                        "model": "embeddinggemma-2",
                         "tokens": 60,
                         "limits": limits,
                     }
@@ -168,12 +194,14 @@ def test_query_embedding_admission_isolation_and_usd_caps():
             ),
         ).fetchone()["r"]
         assert d2["state"] == "rate_limited"
+        assert (d2["reset_at"] is not None) == (cap == "sarvam_month_inr")
 
 
 def test_hybrid_search_provenance_filters_and_vectors():
     subject = f"Hybrid-{uuid4().hex[:8]}"
     with _connect() as db, db.transaction(force_rollback=True):
-        has_vec = _has_vector_column(db)
+        has_vec = _has_vector_column(db, "sarvam_embedding")
+        has_legacy_vec = _has_vector_column(db, "embedding")
         doc_approved = db.execute(
             """
             INSERT INTO public.documents(title, category, subject, file_url, status, content_text)
@@ -257,16 +285,44 @@ def test_hybrid_search_provenance_filters_and_vectors():
 
         if has_vec:
             db.execute("RESET ROLE")
+            if has_legacy_vec:
+                db.execute(
+                    "UPDATE public.document_chunks SET embedding = %s, embedding_profile = %s WHERE id = %s",
+                    (_vec(1.0, 1536), LEGACY_PROFILE, chunk_a),
+                )
+                db.execute(
+                    "UPDATE public.document_generations SET embedding_profile = %s WHERE id = %s",
+                    (LEGACY_PROFILE, gen_a),
+                )
+                db.execute("SET LOCAL ROLE service_role")
+                assert db.execute(
+                    "SELECT * FROM public.search_documents_hybrid('', %s, %s, %s)",
+                    (_vec(1.0, 1536), LEGACY_PROFILE, subject),
+                ).fetchall() == []
+                db.execute("RESET ROLE")
+                # Vectors from before profile tagging can also be backfilled.
+                db.execute(
+                    "UPDATE public.document_chunks SET embedding_profile = NULL WHERE id = %s",
+                    (chunk_a,),
+                )
+
             assert write_generation_embeddings(
                 db,
                 document_id=doc_approved["id"],
                 source_revision=doc_approved["ai_revision"],
                 generation_id=gen_a,
                 profile=PROFILE_A,
-                model="text-embedding-3-small",
+                model="embeddinggemma-2",
                 chunk_ids=[chunk_a],
-                vectors=[[1.0] + [0.0] * 1535],
+                vectors=[[1.0] + [0.0] * 767],
             )
+            if has_legacy_vec:
+                legacy = db.execute(
+                    "SELECT embedding::text, embedding_profile FROM public.document_chunks WHERE id = %s",
+                    (chunk_a,),
+                ).fetchone()
+                assert legacy["embedding"] == "[1," + ",".join(["0"] * 1535) + "]"
+                assert legacy["embedding_profile"] is None
             db.execute("SET LOCAL ROLE service_role")
             # Different profile returns no semantic match.
             assert (
@@ -292,6 +348,11 @@ def test_hybrid_search_provenance_filters_and_vectors():
             assert len(sem) == 1
             assert sem[0]["match_type"] == "semantic"
             assert sem[0]["page_number"] == 7
+            # Function parameters do not enforce vector dimensions in Postgres.
+            assert db.execute(
+                "SELECT * FROM public.search_documents_hybrid('', %s, %s, %s)",
+                (_vec(1.0, 1536), PROFILE_A, subject),
+            ).fetchall() == []
             # Hybrid match combines lexical + semantic ranks: 1/(60+1) + 1/(60+1).
             hyb = db.execute(
                 """

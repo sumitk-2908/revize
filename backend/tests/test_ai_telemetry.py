@@ -14,7 +14,7 @@ def test_cost_requires_an_exact_provider_model_pair_and_known_usage():
     assert priced("openai", "openai/gpt-oss-20b", 3000, 800) is None
     assert priced("groq", "openai/gpt-oss-20b", 3000, None) is None
     assert priced("groq", "openai/gpt-oss-20b", 0, 0) == 0
-    assert priced("openai", "text-embedding-3-small", 100, None) == 0.000002
+    assert priced("sarvam", "embeddinggemma-2", 100, None) is None
 
 
 def test_log_leaves_missing_cost_and_token_fields_unknown(monkeypatch):

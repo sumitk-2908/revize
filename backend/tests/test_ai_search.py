@@ -142,7 +142,7 @@ def test_nonpilot_uses_ordinary_filters_without_spending(test_client, setup, mon
 
 
 def test_quota_exhausted_falls_back_to_keyword(test_client, setup, monkeypatch):
-    monkeypatch.setattr(llm, "embedding_profile", lambda: "openai:text-embedding-3-small:v1:1536")
+    monkeypatch.setattr(llm, "embedding_profile", lambda: "sarvam:embeddinggemma-2:v1:768")
 
     async def deny(**kwargs):
         raise HTTPException(429, "limit")
@@ -155,7 +155,7 @@ def test_quota_exhausted_falls_back_to_keyword(test_client, setup, monkeypatch):
 
 
 def test_provider_failure_falls_back_to_keyword(test_client, setup, monkeypatch):
-    monkeypatch.setattr(llm, "embedding_profile", lambda: "openai:text-embedding-3-small:v1:1536")
+    monkeypatch.setattr(llm, "embedding_profile", lambda: "sarvam:embeddinggemma-2:v1:768")
 
     class FakeAction:
         from contextlib import asynccontextmanager
@@ -179,7 +179,7 @@ def test_provider_failure_falls_back_to_keyword(test_client, setup, monkeypatch)
 
 
 def test_hybrid_mode_and_lexical_schema_fallback(test_client, setup, monkeypatch):
-    monkeypatch.setattr(llm, "embedding_profile", lambda: "openai:text-embedding-3-small:v1:1536")
+    monkeypatch.setattr(llm, "embedding_profile", lambda: "sarvam:embeddinggemma-2:v1:768")
     setup.rows[0]["match_type"] = "hybrid"
 
     class FakeAction:
@@ -196,7 +196,7 @@ def test_hybrid_mode_and_lexical_schema_fallback(test_client, setup, monkeypatch
 
     async def embed(texts, *, feature="embeddings"):
         assert feature == "query_embedding"
-        return [[1.0] + [0.0] * 1535]
+        return [[1.0] + [0.0] * 767]
 
     monkeypatch.setattr(ai_admission, "reserve", reserve)
     monkeypatch.setattr(llm, "embed_texts", embed)
@@ -208,7 +208,7 @@ def test_hybrid_mode_and_lexical_schema_fallback(test_client, setup, monkeypatch
     assert "FIFO" in res.json()["items"][0]["snippet"]
     setup.keyword.execute.assert_not_called()
     assert res.json()["fallback_reason"] is None
-    assert setup.rpc_calls[0][1]["p_embedding_profile"] == "openai:text-embedding-3-small:v1:1536"
+    assert setup.rpc_calls[0][1]["p_embedding_profile"] == "sarvam:embeddinggemma-2:v1:768"
     assert setup.rpc_calls[0][1]["p_category"] == "syllabus"
 
     setup.rpc_error = RuntimeError("function signature mismatch")
@@ -230,7 +230,7 @@ def test_burst_rate_limit(test_client, setup):
 async def test_embedding_backfill_requires_confirm_paid(monkeypatch):
     from scripts import backfill_document_embeddings as script
 
-    monkeypatch.setattr(llm, "embedding_profile", lambda: "openai:text-embedding-3-small:v1:1536")
+    monkeypatch.setattr(llm, "embedding_profile", lambda: "sarvam:embeddinggemma-2:v1:768")
     args = SimpleNamespace(
         dry_run=False,
         confirm_paid=False,

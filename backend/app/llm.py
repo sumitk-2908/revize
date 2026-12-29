@@ -1,4 +1,4 @@
-"""Groq generation with strict task contracts and optional curated OpenAI failover."""
+"""Groq and opt-in Sarvam generation with strict task contracts."""
 
 import asyncio
 import json
@@ -197,7 +197,6 @@ class _Target:
     model: str
 
     def body(self, messages: list[dict[str, str]], limit: int) -> dict[str, Any]:
-        # OpenAI Chat Completions accepts only the shared parameters here.
         return {"model": self.model, "messages": messages, "max_completion_tokens": limit}
 
     @property
@@ -223,30 +222,58 @@ _TIERS = {
     "tutor_practice": "strong",
     "tutor_grade": "strong",
 }
-_OPENAI_URL = "https://api.openai.com/v1"
+_SARVAM_URL = "https://api.sarvam.ai/v2"
+EMBEDDING_MODEL = "embeddinggemma-2"
+EMBEDDING_DIMENSIONS = 768
+
+
+class _SarvamTarget(_Target):
+    @property
+    def headers(self) -> dict[str, str]:
+        return {"api-subscription-key": self.api_key}
+
+    def body(self, messages: list[dict[str, str]], limit: int) -> dict[str, Any]:
+        payload = {"model": self.model, "messages": messages, "max_tokens": limit}
+        if self.model == "sarvam-105b":
+            # Keep the structured output allowance available for the answer.
+            payload["reasoning_effort"] = None
+        return payload
+
+
+def _sarvam_key() -> str:
+    key = (settings.SARVAM_API_KEY or "").strip()
+    if (
+        settings.SARVAM_ENABLED
+        and key != (settings.GROQ_API_KEY or "").strip()
+        and settings.SARVAM_MONTHLY_BUDGET_INR > 0
+        and settings.SARVAM_TOTAL_BUDGET_INR > 0
+    ):
+        return key
+    return ""
 
 
 def _targets(task: str) -> list[_Target]:
     model = (
         settings.LLM_GROQ_MODEL_FAST if _TIERS[task] == "fast" else settings.LLM_GROQ_MODEL_STRONG
     )
+    sarvam = _SarvamTarget(
+        "sarvam", _SARVAM_URL, _sarvam_key(),
+        "sarvam-105b-conversations" if task == "rag_chat" else "sarvam-105b",
+    )
+    if settings.SARVAM_ENABLED and task in settings.SARVAM_TASKS:
+        return [sarvam] if sarvam.api_key else []
+
     key = (settings.GROQ_API_KEY or "").strip()
     if not key or not model.strip():
         return []
     targets: list[_Target] = [_GroqTarget("groq", _GROQ_BASE_URL, key, model.strip())]
-    fallback_key = (settings.LLM_FALLBACK_API_KEY or "").strip()
-    if (
-        settings.LLM_FALLBACK_ENABLED
-        and settings.AI_FALLBACK_MONTHLY_USD > 0
-        and settings.AI_FALLBACK_MAX_USD_PER_MILLION > 0
-        and fallback_key
-        and fallback_key != key
-        and (settings.LLM_FALLBACK_BASE_URL or "").rstrip("/") == _OPENAI_URL
-        and settings.LLM_FALLBACK_MODEL == "gpt-5.4-mini"
-        and task in KINDS
-    ):
-        targets.append(_Target("openai", _OPENAI_URL, fallback_key, settings.LLM_FALLBACK_MODEL))
+    if task in KINDS and settings.SARVAM_FALLBACK_ENABLED and sarvam.api_key:
+        targets.append(sarvam)
     return targets
+
+
+def task_configured(task: str) -> bool:
+    return bool(_targets(task))
 
 
 def is_configured() -> bool:
@@ -255,13 +282,15 @@ def is_configured() -> bool:
 
 def status_info() -> dict[str, Any]:
     targets = _targets("summary")
+    routes = {task: _targets(task) for task in _TIERS}
     return {
         "configured": is_configured(),
         "primary_provider": targets[0].label if targets else None,
-        "providers": [t.label for t in targets],
+        "providers": list(dict.fromkeys(t.label for route in routes.values() for t in route)),
+        "task_models": {task: route[0].model if route else None for task, route in routes.items()},
         "models": {"fast": settings.LLM_GROQ_MODEL_FAST, "strong": settings.LLM_GROQ_MODEL_STRONG},
         "embeddings_configured": embeddings_configured(),
-        "embeddings_model": settings.EMBEDDINGS_MODEL if embeddings_configured() else None,
+        "embeddings_model": EMBEDDING_MODEL if embeddings_configured() else None,
         "embeddings_profile": embedding_profile(),
     }
 
@@ -379,7 +408,10 @@ class _Attempt:
             status = "error" if code else "success"
             if code in ("rate_limited", "cancelled"):
                 status = code
-            if code in ("timeout", "unavailable", "rate_limited"):
+            if self.failure and self.failure.status == 402 and provider == "sarvam":
+                # Exhausted credits apply across all Sarvam endpoints.
+                _cooldowns[provider] = (now + 300, count + 1)
+            elif code in ("timeout", "unavailable", "rate_limited"):
                 delay = self.failure.retry_after if self.failure else None
                 if delay is None:
                     delay = min(60, 2 ** min(count, 6))
@@ -461,7 +493,7 @@ async def _complete(
         attempt = _Attempt(target, is_fallback=target != targets[0])
         if asyncio.get_running_loop().time() >= deadline:
             return LLMFailure("timeout")
-        async with attempt.record(task, budget.estimate(body) + body["max_completion_tokens"]):
+        async with attempt.record(task, budget.estimate(body) + budget.STRUCTURED_OUTPUT):
             async with asyncio.timeout_at(deadline) as timer:
                 response = await _http().post(
                     f"{target.base_url}/chat/completions",
@@ -504,35 +536,17 @@ async def _complete(
     raise AssertionError("Attempt limit exceeded")
 
 
-_ALLOWED_EMBEDDING_MODELS = frozenset({"text-embedding-3-small"})
 _QUERY_EMBEDDING_TIMEOUT = httpx.Timeout(5.0, connect=3.0)
 
 
 def embeddings_configured() -> bool:
-    """True when dedicated OpenAI embeddings are explicitly enabled and budgeted."""
-    key = (settings.EMBEDDINGS_API_KEY or "").strip()
-    groq_key = (settings.GROQ_API_KEY or "").strip()
-    base_url = (settings.EMBEDDINGS_BASE_URL or "").rstrip("/")
-    version = (settings.EMBEDDINGS_MODEL_VERSION or "").strip()
-    return bool(
-        settings.EMBEDDINGS_ENABLED
-        and key
-        and key != groq_key
-        and base_url == _OPENAI_URL
-        and settings.EMBEDDINGS_MODEL in _ALLOWED_EMBEDDING_MODELS
-        and version
-        and settings.EMBEDDINGS_DIMENSIONS == 1536
-        and settings.EMBEDDINGS_MONTHLY_USD > 0
-        and settings.EMBEDDINGS_MAX_USD_PER_MILLION > 0
-    )
+    return settings.EMBEDDINGS_ENABLED and bool(_sarvam_key())
 
 
 def embedding_profile() -> str | None:
-    """Exact vector-space partition key (provider:model:version:dimensions)."""
     if not embeddings_configured():
         return None
-    version = settings.EMBEDDINGS_MODEL_VERSION.strip()
-    return f"openai:{settings.EMBEDDINGS_MODEL}:{version}:{settings.EMBEDDINGS_DIMENSIONS}"
+    return f"sarvam:{EMBEDDING_MODEL}:{settings.EMBEDDINGS_MODEL_VERSION}:{EMBEDDING_DIMENSIONS}"
 
 
 def _validate_embedding_vectors(
@@ -547,7 +561,7 @@ def _validate_embedding_vectors(
     seen_indices: set[int] = set()
     for item in items:
         if not isinstance(item, dict):
-            raise ValueError("Invalid embedding entry")
+            raise TypeError("Invalid embedding entry")
         idx = item.get("index")
         if type(idx) is not int or idx < 0 or idx >= expected_count or idx in seen_indices:
             raise ValueError("Invalid or duplicate embedding index")
@@ -654,13 +668,14 @@ def prepare_chat(messages, passages, max_tokens=budget.CHAT_OUTPUT) -> PreparedC
     target = targets[0]
     if failure := _cooling(target):
         return failure
-    body = target.body(messages, min(max_tokens, budget.CHAT_OUTPUT))
+    limit = min(max_tokens, budget.CHAT_OUTPUT)
+    body = target.body(messages, limit)
     body["stream"] = True
     try:
         count = budget.fit_chat(body, passages)
     except ValueError:
         return LLMFailure("budget")
-    return PreparedChat(target, body, count, budget.estimate(body) + body["max_completion_tokens"])
+    return PreparedChat(target, body, count, budget.estimate(body) + limit)
 
 
 async def stream_chat_completion(
@@ -762,15 +777,9 @@ async def embed_texts(
     if not texts or not embeddings_configured():
         return None
 
-    api_key = (settings.EMBEDDINGS_API_KEY or "").strip()
-    base_url = (settings.EMBEDDINGS_BASE_URL or "").rstrip("/")
-    payload: dict[str, Any] = {
-        "model": settings.EMBEDDINGS_MODEL,
-        "input": [text[:8_000] for text in texts],
-        "dimensions": settings.EMBEDDINGS_DIMENSIONS,
-    }
-
-    target = _Target("openai", base_url, api_key, settings.EMBEDDINGS_MODEL)
+    prefix = "task: search result | query: " if feature == "query_embedding" else "title: none | text: "
+    payload = {"model": EMBEDDING_MODEL, "input": [prefix + text for text in texts]}
+    target = _SarvamTarget("sarvam", _SARVAM_URL, _sarvam_key(), EMBEDDING_MODEL)
     if _cooling(target):
         return None
     attempt = _Attempt(target)
@@ -787,8 +796,10 @@ async def embed_texts(
             if not isinstance(envelope, dict):
                 raise ValueError("Invalid embedding envelope")
             attempt.usage = _usage(envelope)
+            if envelope.get("model", EMBEDDING_MODEL) != EMBEDDING_MODEL:
+                raise ValueError("Unexpected embedding model")
             vectors = _validate_embedding_vectors(
-                envelope, len(texts), settings.EMBEDDINGS_DIMENSIONS
+                envelope, len(texts), EMBEDDING_DIMENSIONS
             )
     return None if attempt.failure else vectors
 

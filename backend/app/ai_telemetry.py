@@ -13,8 +13,6 @@ logger = logging.getLogger(__name__)
 _MODEL_PRICES = {
     ("groq", "openai/gpt-oss-20b"): ("2026-12-27", Decimal("0.17"), Decimal("0.36")),
     ("groq", "openai/gpt-oss-120b"): ("2026-12-27", Decimal("0.33"), Decimal("0.71")),
-    ("openai", "text-embedding-3-small"): ("2026-12-27", Decimal("0.02"), Decimal(0)),
-    ("openai", "text-embedding-3-large"): ("2026-12-27", Decimal("0.13"), Decimal(0)),
 }
 _ERROR_CODES = frozenset(
     {

@@ -95,7 +95,7 @@ export default function AiStudyTools({
     const [sets, setSets] = useState<DocumentAiContent[]>([]);
     const [error, setError] = useState<string | null>(null);
     const [tab, setTab] = useState<WorkspaceTab | null>(null);
-    const [{ chat: chatEnabled, tutor: tutorEnabled, grading: gradingEnabled }, setStatus] = useState<AiStatus>({
+    const [{ chat: chatEnabled, tutor: tutorEnabled, grading: gradingEnabled, sarvam_tasks: sarvamTasks = [] }, setStatus] = useState<AiStatus>({
         chat: false, tutor: false, grading: false,
     });
     const [assistantOpened, setAssistantOpened] = useState(false);
@@ -275,6 +275,7 @@ export default function AiStudyTools({
             icon: MessageCircle,
             content: shellVisible && activeTab === "ask" ? (
                 <DocumentAiChat
+                    provider={sarvamTasks.includes("rag_chat") ? "Sarvam AI" : "Groq"}
                     documentId={documentId}
                     onSignIn={() => {
                         openAssistant("ask");
@@ -292,6 +293,7 @@ export default function AiStudyTools({
             icon: GraduationCap,
             content: shellVisible && activeTab === "tutor" ? (
                 <AiTutorLab
+                    sarvamTasks={sarvamTasks}
                     documentId={documentId}
                     grading={gradingEnabled}
                     onSignIn={() => {

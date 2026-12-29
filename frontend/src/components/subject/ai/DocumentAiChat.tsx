@@ -99,7 +99,7 @@ function Answer({ message }: { message: ChatMessage }) {
     );
 }
 
-function ChatWorkspace({ documentId, account }: { documentId: number; account: AiAccount }) {
+function ChatWorkspace({ provider, documentId, account }: { provider: string; documentId: number; account: AiAccount }) {
     const [sessions, setSessions] = useState<Sessions>();
     const [quota, setQuota] = useState<Quota | null>();
     const [sessionId, setSessionId] = useState<string | null>(null);
@@ -414,7 +414,7 @@ function ChatWorkspace({ documentId, account }: { documentId: number; account: A
                         disabled={deleting}
                     />
                     <p id={disclosureId} className="text-sm text-muted">
-                        Groq processes your question, recent messages, the document title and selected excerpts. Revize deletes chats after 30 days of inactivity. You can delete them sooner from Saved chats.
+                        {provider} processes your question, recent messages, the document title and selected excerpts. Revize deletes chats after 30 days of inactivity. You can delete them sooner from Saved chats.
                     </p>
                     <div className="flex flex-wrap gap-2">
                         {streaming
@@ -437,7 +437,7 @@ function ChatWorkspace({ documentId, account }: { documentId: number; account: A
     );
 }
 
-export default function DocumentAiChat({ documentId, onSignIn }: { documentId: number; onSignIn: () => void }) {
+export default function DocumentAiChat({ provider, documentId, onSignIn }: { provider: string; documentId: number; onSignIn: () => void }) {
     const account = useAiAccount();
 
     if (account === undefined) return <p role="status" className="text-sm text-muted">Checking sign-in…</p>;
@@ -449,5 +449,5 @@ export default function DocumentAiChat({ documentId, onSignIn }: { documentId: n
             </div>
         );
     }
-    return <ChatWorkspace key={`${documentId}:${account.id}`} documentId={documentId} account={account} />;
+    return <ChatWorkspace provider={provider} key={`${documentId}:${account.id}`} documentId={documentId} account={account} />;
 }

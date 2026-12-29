@@ -37,10 +37,10 @@ def _limits():
         "rpd": settings.AI_GROQ_RPD,
         "tpm": settings.AI_GROQ_TPM,
         "tpd": settings.AI_GROQ_TPD,
-        "usd": settings.AI_FALLBACK_MONTHLY_USD,
-        "rate": settings.AI_FALLBACK_MAX_USD_PER_MILLION,
-        "emb_usd": settings.EMBEDDINGS_MONTHLY_USD,
-        "emb_rate": settings.EMBEDDINGS_MAX_USD_PER_MILLION,
+        "sarvam_month_inr": settings.SARVAM_MONTHLY_BUDGET_INR,
+        "sarvam_total_inr": settings.SARVAM_TOTAL_BUDGET_INR,
+        "sarvam_text_rate": settings.SARVAM_TEXT_MAX_INR_PER_MILLION,
+        "sarvam_embedding_rate": settings.SARVAM_EMBEDDING_MAX_INR_PER_MILLION,
     }
 
 
@@ -73,6 +73,8 @@ async def _transition(op, **data):
         if response.get("error") == "conflict":
             raise HTTPException(409, "Request ID or document revision changed.")
         if response.get("state") == "rate_limited" and op != "finish":
+            if op == "dispatch" and data.get("provider") == "sarvam" and not response.get("reset_at"):
+                raise HTTPException(429, "Sarvam spending limit reached.")
             raise throttled(response.get("reset_at"))
         return response
     except HTTPException:

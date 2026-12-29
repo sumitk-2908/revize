@@ -70,12 +70,17 @@ async def _chat(op, actor, **params):
 
 @router.get("/status")
 def status():
-    tutor = settings.AI_TUTOR_ENABLED and llm.is_configured()
+    tutor = settings.AI_TUTOR_ENABLED and all(
+        llm.task_configured(task) for task in ("tutor_explain", "tutor_practice")
+    )
     return {
         "chat": settings.AI_CHAT_ENABLED and llm.chat_configured(),
         "tutor": tutor,
-        "grading": tutor and settings.AI_GRADING_ENABLED,
+        "grading": tutor and settings.AI_GRADING_ENABLED and llm.task_configured("tutor_grade"),
         "hybrid_search": settings.AI_HYBRID_SEARCH_ENABLED,
+        "sarvam_tasks": sorted(
+            settings.SARVAM_TASKS & {"rag_chat", "tutor_explain", "tutor_practice", "tutor_grade"}
+        ) if settings.SARVAM_ENABLED else [],
     }
 
 

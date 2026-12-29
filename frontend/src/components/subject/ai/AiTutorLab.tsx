@@ -143,7 +143,8 @@ function PracticeQuestions({ practice, onGrade }: { practice: TutorPracticeSet; 
     );
 }
 
-function TutorWorkspace({ documentId, account, grading, onSignIn }: {
+function TutorWorkspace({ documentId, account, grading, sarvamTasks, onSignIn }: {
+    sarvamTasks: string[];
     documentId: number;
     account: AiAccount;
     grading: boolean;
@@ -260,7 +261,7 @@ function TutorWorkspace({ documentId, account, grading, onSignIn }: {
                 <Tabs.Trigger value="practice" className={TRIGGER}>Practice</Tabs.Trigger>
                 {grading && <Tabs.Trigger value="grade" className={TRIGGER}>Grade</Tabs.Trigger>}
             </Tabs.List>
-            <p className="text-sm text-muted">Groq processes the document title, selected passages and the information you submit. Submissions and feedback are temporary. Generated practice prompts and rubrics are available for grading for up to 30 minutes.</p>
+            <p className="text-sm text-muted">{sarvamTasks.includes(`tutor_${mode}`) ? "Sarvam AI" : "Groq"} processes the document title, selected passages and the information you submit. Submissions and feedback are temporary. Generated practice prompts and rubrics are available for grading for up to 30 minutes.</p>
             {remaining !== null && <p className="text-sm text-muted">AI requests remaining today: {remaining}</p>}
             {(busy || notice) && <p role="status" className="text-sm font-semibold">{busy ? "Working on your request…" : notice}</p>}
             {expiredSignIn && <button type="button" className={BUTTON} onClick={onSignIn}>Sign in</button>}
@@ -398,7 +399,8 @@ function TutorWorkspace({ documentId, account, grading, onSignIn }: {
     );
 }
 
-export default function AiTutorLab({ documentId, grading, onSignIn }: {
+export default function AiTutorLab({ documentId, grading, sarvamTasks, onSignIn }: {
+    sarvamTasks: string[];
     documentId: number;
     grading: boolean;
     onSignIn: () => void;
@@ -411,5 +413,5 @@ export default function AiTutorLab({ documentId, grading, onSignIn }: {
             <button type="button" className={PRIMARY} onClick={onSignIn}>Sign in</button>
         </div>
     );
-    return <TutorWorkspace key={`${documentId}:${account.id}`} {...{ documentId, account, grading, onSignIn }} />;
+    return <TutorWorkspace key={`${documentId}:${account.id}`} {...{ documentId, account, grading, sarvamTasks, onSignIn }} />;
 }

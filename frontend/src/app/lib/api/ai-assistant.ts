@@ -39,7 +39,7 @@ export type ChatPage<T> = { items: T[]; next_cursor: string | null };
 export type AiQuota = { remaining: number; limit: number; used: number; reserved: number; reset_at: string };
 
 export type ChatRequest = { request_id: string; message: string; session_id?: string };
-export type AiStatus = { chat: boolean; tutor: boolean; grading: boolean; hybrid_search?: boolean };
+export type AiStatus = { chat: boolean; tutor: boolean; grading: boolean; hybrid_search?: boolean; sarvam_tasks?: string[] };
 
 const searchMatchMode = z.enum(["keyword", "semantic", "hybrid"]);
 export type SearchMatchMode = z.infer<typeof searchMatchMode>;

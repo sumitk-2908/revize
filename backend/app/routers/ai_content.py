@@ -317,7 +317,7 @@ async def generate_ai_content(
     payload: GenerateAiContentPayload,
     admin_user: dict = Depends(_paid_admin),
 ):
-    """Draft one artifact with Groq. Lands as `status='draft'`, never published."""
+    """Draft one artifact with the configured provider. Lands as `status='draft'`, never published."""
     try:
         if not llm.is_configured():
             raise HTTPException(
