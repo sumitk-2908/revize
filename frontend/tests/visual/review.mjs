@@ -155,7 +155,7 @@ async function capture(browser, site, role, width, height, theme) {
       await page.keyboard.press("Escape");
       await page.getByRole("dialog").first().waitFor({ state: "hidden" });
     }
-    await visit("/", guest ? "Browse subjects" : "Subjects");
+    await visit("/", "Browse subjects");
     if (guest) {
       // The auth skeleton and guest hero share a heading. The last CTA fades
       // in only after the skeleton has exited and the hero has expanded.

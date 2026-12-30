@@ -97,8 +97,9 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     const controller = new AbortController();
+    setGlobalSearchResults([]);
+    setIsSearching(true);
     const debounceTimer = setTimeout(async () => {
-      setIsSearching(true);
       const response = await searchDocuments({
         query: searchQuery,
         limit: 8,

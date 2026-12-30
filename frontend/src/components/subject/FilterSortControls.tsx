@@ -10,7 +10,9 @@ const CATEGORIES = [
   { id: "pyq", label: "PYQs" },
   { id: "tutorial_sheet", label: "Tutorials" },
   { id: "syllabus", label: "Syllabus" },
-];
+] as const;
+
+type CategoryCounts = Record<(typeof CATEGORIES)[number]["id"], number>;
 
 const SORT_OPTIONS = [
   { id: "created_at", label: "Newest" },
@@ -18,7 +20,7 @@ const SORT_OPTIONS = [
   { id: "download_count", label: "Most downloaded" },
 ];
 
-export default function FilterSortControls() {
+export default function FilterSortControls({ counts }: { counts: CategoryCounts | null }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -46,7 +48,7 @@ export default function FilterSortControls() {
       ro?.disconnect();
       window.removeEventListener("resize", updateScrollFade);
     };
-  }, [updateScrollFade]);
+  }, [updateScrollFade, counts]);
 
   const updateParams = useCallback(
     (name: string, value: string) => {
@@ -70,22 +72,32 @@ export default function FilterSortControls() {
         <div
           ref={scrollerRef}
           onScroll={updateScrollFade}
-          className="scrollbar-none flex items-center gap-1.5 overflow-x-auto"
+          className="scrollbar-none flex items-center gap-1 overflow-x-auto sm:gap-1.5"
         >
-          <Filter size={14} strokeWidth={1.5} className="mr-0.5 shrink-0 text-subtle" aria-hidden="true" />
+          <Filter size={14} strokeWidth={1.5} className="mr-0.5 hidden shrink-0 text-subtle sm:block" aria-hidden="true" />
           {CATEGORIES.map((category) => {
             const isActive = currentCategory === category.id;
+            const count = counts?.[category.id];
             return (
               <button
                 key={category.id}
                 type="button"
                 onClick={() => updateParams("category", category.id)}
-                className={`motion-hover shrink-0 rounded-lg px-3 py-1 text-xs font-medium ${isActive
+                aria-pressed={isActive}
+                className={`motion-hover inline-flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1.5 text-xs font-medium sm:gap-1.5 sm:px-2.5 sm:py-1 ${isActive
                     ? "bg-primary text-primary-foreground"
                     : "bg-surface-hover text-muted hover:text-foreground"
-                  }`}
+                  } ${!isActive && count === 0 ? "opacity-60" : ""}`}
               >
                 {category.label}
+                {count !== undefined && (
+                  <span className={`min-w-4 rounded-full px-1 text-center text-[11px] leading-4 tabular-nums ${isActive
+                    ? "bg-primary-foreground/15"
+                    : "bg-foreground/5"
+                  }`}>
+                    {count}
+                  </span>
+                )}
               </button>
             );
           })}

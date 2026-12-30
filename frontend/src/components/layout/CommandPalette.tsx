@@ -5,10 +5,13 @@ import { useRouter } from "next/navigation";
 import * as Dialog from "@radix-ui/react-dialog";
 import Fuse from "fuse.js";
 import {
-  Search, Clock, Bookmark, Upload, User, FileText, Command, X, ArrowRight, CornerDownLeft, FolderOpen, Sparkles
+  Search, Clock, Bookmark, Upload, BookOpen, History, FileText, Command, X, ArrowDown, ArrowUp, CornerDownLeft, FolderOpen, Sparkles
 } from "lucide-react";
 import { useSubjects } from "@/app/hooks/useSubjects";
-import { useSearchHistory } from "@/app/hooks/useSearchHistory";
+import { useQuery } from "@tanstack/react-query";
+import { getSearchModules } from "@/app/lib/api/subjects";
+import { normalizeSubjectTitle } from "@/app/lib/subject-config";
+import { useSearchHistory, openedAgo, type SearchDestination } from "@/app/hooks/useSearchHistory";
 import { useSidebar } from "@/app/context/SidebarContext";
 import { useAuth } from "@/app/context/AuthContext";
 import { requestUploadPrompt } from "@/app/lib/student-prompts";
@@ -44,7 +47,7 @@ const MATCH_LABELS: Record<SearchMatchMode, string> = {
   hybrid: "Hybrid",
 };
 
-export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; onOpenChange: (open: boolean) => void; isMac: boolean }) => {
+export const CommandPalette = ({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void; isMac: boolean }) => {
   const { searchQuery, setSearchQuery, searchMode, setSearchMode, globalSearchResults, isSearching } = useSidebar();
   const { isAdmin, isStudent, openAuthPrompt } = useAuth();
   const aiAccount = useAiAccount();
@@ -53,22 +56,40 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
   const inputRef = useRef<HTMLInputElement>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [hybridAvailable, setHybridAvailable] = useState(false);
+  const [tipFor, setTipFor] = useState<string | null>(null);
+  const seenTips = useRef(new Set<string>());
   const [hybridResults, setHybridResults] = useState<HybridSearchItem[]>([]);
   const [hybridMode, setHybridMode] = useState<SearchMatchMode>("keyword");
   const [hybridNotice, setHybridNotice] = useState<string | null>(null);
   const [isHybridSearching, setIsHybridSearching] = useState(false);
   const { data: subjects = [] } = useSubjects();
-  const { history, addToHistory, removeFromHistory, clearHistory } = useSearchHistory();
+  const { data: modules = [] } = useQuery({
+    queryKey: ["search-modules"],
+    queryFn: getSearchModules,
+    enabled: open,
+    staleTime: 5 * 60_000,
+  });
+  const { history, now, addToHistory, removeFromHistory, clearHistory } = useSearchHistory(aiAccount?.id, open);
   const isSignedIn = isAdmin || isStudent;
   const trimmedQuery = searchQuery.trim();
   const normalizedQuery = trimmedQuery.toLowerCase();
   const isHybridActive = searchMode === "hybrid" && hybridAvailable && isSignedIn && !!aiAccount?.id;
   const activeSearching = isHybridActive ? isHybridSearching : isSearching;
+  const tipKey = aiAccount === undefined ? null : `revize:semantic-tip:${aiAccount?.id ?? "guest"}`;
+  const showSemanticTip = hybridAvailable && tipKey !== null && tipFor === tipKey;
 
   useEffect(() => {
-    if (!open) return;
-    setTimeout(() => inputRef.current?.focus(), 0);
-  }, [open]);
+    if (!open || !hybridAvailable || !tipKey || trimmedQuery || isHybridActive) return;
+    if (seenTips.current.has(tipKey)) return;
+    seenTips.current.add(tipKey);
+    try {
+      if (localStorage.getItem(tipKey)) return;
+      localStorage.setItem(tipKey, "seen");
+    } catch {
+      // The in-memory flag still prevents repeats when storage is unavailable.
+    }
+    setTipFor(tipKey);
+  }, [open, hybridAvailable, tipKey, trimmedQuery, isHybridActive]);
 
   // Fetch public AI feature flags lazily when the palette opens.
   useEffect(() => {
@@ -126,8 +147,9 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
     }
     accountSignal.addEventListener("abort", onAccountAbort, { once: true });
 
+    setHybridResults([]);
+    setIsHybridSearching(true);
     const timer = setTimeout(async () => {
-      setIsHybridSearching(true);
       setHybridNotice(null);
       try {
         const result = await hybridSearchDocuments(
@@ -186,6 +208,7 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
   }, [open, isHybridActive, aiAccount, trimmedQuery]);
 
   const toggleSemanticMode = useCallback(() => {
+    setTipFor(null);
     if (!isSignedIn) {
       onOpenChange(false);
       openAuthPrompt("hybridSearch");
@@ -197,16 +220,21 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
   }, [isSignedIn, onOpenChange, openAuthPrompt, searchMode, setSearchMode]);
 
   const closePalette = useCallback(() => {
+    setTipFor(null);
     onOpenChange(false);
+    setSearchQuery("");
     setActiveIndex(0);
-  }, [onOpenChange]);
+  }, [onOpenChange, setSearchQuery]);
 
   const navigateTo = useCallback((href: string) => {
-    addToHistory(searchQuery);
     closePalette();
-    setSearchQuery("");
     router.push(href);
-  }, [addToHistory, closePalette, searchQuery, setSearchQuery, router]);
+  }, [closePalette, router]);
+
+  const openResult = useCallback((result: SearchDestination) => {
+    addToHistory(result);
+    navigateTo(result.href);
+  }, [addToHistory, navigateTo]);
 
   const quickActions = useMemo<CommandItem[]>(() => [
     {
@@ -234,101 +262,104 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
       action: () => { closePalette(); requestUploadPrompt(); },
     },
     {
-      id: "quick-profile",
-      label: "Profile",
-      description: isSignedIn ? "Open your profile" : "Sign in to manage your profile",
+      id: "quick-subjects",
+      label: "Browse Subjects",
+      description: "Explore courses, modules & topics",
       section: "Quick Actions",
-      icon: <User size={16} strokeWidth={1.5} className="text-subtle" aria-hidden="true" />,
-      action: () => isSignedIn ? navigateTo("/profile") : (closePalette(), openAuthPrompt("profile")),
+      icon: <BookOpen size={16} strokeWidth={1.5} aria-hidden="true" />,
+      action: () => navigateTo("/#subjects"),
     },
   ], [closePalette, openAuthPrompt, isSignedIn, navigateTo]);
 
-  const allSubjectItems = useMemo<CommandItem[]>(() => subjects.flatMap((subjectObj) => {
-    const subject = subjectObj.name;
-    const slug = subjectSlug(subject);
-    const base: CommandItem = {
-      id: `subject-${slug}`,
-      label: subject,
-      description: "Open subject overview",
-      section: "Subjects & Modules",
-      icon: <FolderOpen size={16} className="text-primary" aria-hidden="true" />,
-      action: () => navigateTo(`/subject/${slug}`),
-    };
-    const modules: CommandItem[] = subjectObj.is_non_module ? [] : [1, 2, 3, 4, 5].map((module) => ({
-      id: `subject-${slug}-module-${module}`,
-      label: `${subject} - Module ${module}`,
-      description: "Open module resources",
-      section: "Subjects & Modules",
-      icon: <FileText size={16} className="text-muted" aria-hidden="true" />,
-      action: () => navigateTo(`/subject/${slug}/module-${module}`),
-    }));
-    return [base, ...modules];
-  }), [navigateTo, subjects]);
+  const catalogue = useMemo(() => {
+    const entries: CommandItem[] = [];
+    for (const subject of subjects) {
+      const label = normalizeSubjectTitle(subject.name);
+      const slug = subject.slug || subjectSlug(subject.name);
+      const href = `/subject/${slug}`;
+      entries.push({
+        id: `subject-${slug}`,
+        label,
+        description: "Subject",
+        section: "Subjects & Modules",
+        icon: <FolderOpen size={16} aria-hidden="true" />,
+        action: () => openResult({ href, label, kind: "Subject" }),
+      });
+      if (subject.is_non_module) continue;
+      for (const mod of modules) {
+        if (mod.subject_id !== subject.id) continue;
+        const number = `Module ${mod.module_number}`;
+        const title = mod.name?.trim() || number;
+        const moduleLabel = `${label} — ${number}`;
+        entries.push({
+          id: `subject-${slug}-module-${mod.module_number}`,
+          label: moduleLabel,
+          description: title,
+          section: "Subjects & Modules",
+          icon: <BookOpen size={16} aria-hidden="true" />,
+          action: () => openResult({
+            href: `${href}/module-${mod.module_number}`,
+            label: title.toLowerCase() === number.toLowerCase() ? moduleLabel : `${moduleLabel} · ${title}`,
+            kind: "Module",
+          }),
+        });
+      }
+    }
+    return new Fuse(entries, { keys: ["label", "description"], threshold: 0.4, ignoreLocation: true });
+  }, [modules, openResult, subjects]);
 
-  const subjectItems = useMemo<CommandItem[]>(() => {
-    if (!normalizedQuery) return [];
-    const fuse = new Fuse(allSubjectItems, { keys: ["label", "description"], threshold: 0.4 });
-    return fuse.search(normalizedQuery).map(result => result.item).slice(0, 8);
-  }, [allSubjectItems, normalizedQuery]);
+  const subjectItems = normalizedQuery
+    ? catalogue.search(normalizedQuery, { limit: 8 }).map(result => result.item)
+    : [];
 
   const documentItems = useMemo<CommandItem[]>(() => {
-    if (isHybridActive) {
-      return hybridResults.map((doc) => ({
-        id: `doc-${doc.document_id}`,
-        label: doc.title,
-        description: `${doc.subject || "Unknown"} • Module ${doc.module_id ?? "N/A"} • ${doc.category}`,
-        snippet: doc.snippet === doc.title ? undefined : doc.snippet || undefined,
-        badge: MATCH_LABELS[doc.match_type],
-        pageNumber: doc.page_number ?? null,
+    const docs = isHybridActive
+      ? hybridResults.map(doc => ({ ...doc, id: doc.document_id }))
+      : globalSearchResults;
+    return docs.map(doc => {
+      const match = "match_type" in doc ? doc : null;
+      const label = doc.title;
+      return {
+        id: `doc-${doc.id}`,
+        label,
+        description: [
+          doc.subject && normalizeSubjectTitle(doc.subject),
+          doc.module_id != null && `Module ${doc.module_id}`,
+          doc.category?.replaceAll("_", " "),
+        ].filter(Boolean).join(" · "),
+        snippet: match?.snippet === label ? undefined : match?.snippet || undefined,
+        badge: match ? MATCH_LABELS[match.match_type] : undefined,
+        pageNumber: match?.page_number,
         section: "Documents",
-        icon: <FileText size={16} className="text-primary" aria-hidden="true" />,
-        action: () => navigateTo(documentHref({
-          id: doc.document_id,
-          title: doc.title,
-          subject: doc.subject,
-          module_id: doc.module_id,
-          category: doc.category,
-          slug: doc.slug,
-        })),
-      }));
-    }
-    return globalSearchResults.map((doc) => ({
-      id: `doc-${doc.id}`,
-      label: doc.title,
-      description: `${doc.subject} • Module ${doc.module_id || "N/A"} • ${doc.category}`,
-      section: "Documents",
-      icon: <FileText size={16} className="text-primary" aria-hidden="true" />,
-      action: () => navigateTo(documentHref(doc)),
-    }));
-  }, [globalSearchResults, hybridResults, isHybridActive, navigateTo]);
+        icon: <FileText size={16} aria-hidden="true" />,
+        action: () => openResult({
+          href: documentHref(doc),
+          label,
+          kind: doc.category === "notes" ? "Note" : "Document",
+        }),
+      };
+    });
+  }, [globalSearchResults, hybridResults, isHybridActive, openResult]);
 
-  const recentItems = useMemo<CommandItem[]>(() => history
-    .filter((item) => !normalizedQuery || item.toLowerCase().includes(normalizedQuery))
-    .map((item) => ({
-      id: `recent-${item}`,
-      label: item,
-      description: "Search again",
-      section: "Recent",
-      icon: <Clock size={16} className="text-muted" aria-hidden="true" />,
-      historyEntry: item,
-      action: () => {
-        setSearchQuery(item);
-        addToHistory(item);
-        setActiveIndex(0);
-        inputRef.current?.focus();
-      },
-    })), [addToHistory, history, normalizedQuery, setSearchQuery]);
+  const recentItems: CommandItem[] = history.map(({ href, label, kind, openedAt }, index) => ({
+    id: `recent-${index}`,
+    label,
+    description: `${kind} · Opened ${openedAgo(openedAt, now)}`,
+    section: "Recent",
+    icon: <History size={16} strokeWidth={1.5} aria-hidden="true" />,
+    historyEntry: href,
+    action: () => openResult({ href, label, kind }),
+  }));
 
-  const visibleQuickActions = useMemo<CommandItem[]>(() => {
-    if (!normalizedQuery) return quickActions;
-    const fuse = new Fuse(quickActions, { keys: ["label", "description"], threshold: 0.4 });
-    return fuse.search(normalizedQuery).map(result => result.item);
-  }, [quickActions, normalizedQuery]);
+  const visibleQuickActions = normalizedQuery
+    ? new Fuse(quickActions, { keys: ["label", "description"], threshold: 0.4 })
+        .search(normalizedQuery).map(result => result.item)
+    : quickActions;
 
   const items = [
     ...(normalizedQuery ? documentItems : []),
     ...subjectItems,
-    ...(!normalizedQuery ? recentItems : recentItems.slice(0, 3)),
+    ...(!normalizedQuery ? recentItems : []),
     ...visibleQuickActions,
   ];
 
@@ -339,15 +370,14 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
   const selectedIndex = Math.min(activeIndex, Math.max(items.length - 1, 0));
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === "ArrowDown") {
+    if (event.nativeEvent.isComposing || !items.length) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      setActiveIndex((index) => items.length ? (index + 1) % items.length : 0);
-    }
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      setActiveIndex((index) => items.length ? (index - 1 + items.length) % items.length : 0);
-    }
-    if (event.key === "Enter" && items[selectedIndex]) {
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      const next = (selectedIndex + delta + items.length) % items.length;
+      setActiveIndex(next);
+      document.getElementById(items[next].id)?.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "Enter") {
       event.preventDefault();
       items[selectedIndex].action();
     }
@@ -356,62 +386,80 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
   let renderedIndex = 0;
 
   return (
-    <Dialog.Root open={open} onOpenChange={onOpenChange}>
+    <Dialog.Root open={open} onOpenChange={next => next ? onOpenChange(true) : closePalette()}>
       <Dialog.Portal>
-        <Dialog.Overlay className="motion-modal data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-[100] bg-black/45 backdrop-blur-sm" />
+        <Dialog.Overlay className="motion-modal fixed inset-0 z-[110] bg-black/55 backdrop-blur-md data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <Dialog.Content
           aria-describedby="command-palette-description"
-          className="motion-modal data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:zoom-out-95 data-[state=open]:zoom-in-95 data-[state=closed]:slide-out-to-top-4 data-[state=open]:slide-in-from-top-4 fixed top-20 left-[50%] z-[100] w-[calc(100vw-1.5rem)] max-w-2xl translate-x-[-50%] overflow-hidden rounded-2xl border border-border bg-surface shadow-[0_8px_24px_rgba(17,17,19,0.12)] sm:top-[14vh]"
+          onOpenAutoFocus={event => { event.preventDefault(); inputRef.current?.focus(); }}
+          className="motion-modal fixed top-3 left-1/2 z-[111] flex max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-[588px] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-2xl sm:top-1/2 sm:max-h-[85dvh] sm:-translate-y-1/2"
         >
           <Dialog.Title className="sr-only">Command Palette</Dialog.Title>
           <p id="command-palette-description" className="sr-only">
-            Search documents, navigate subjects and modules, reopen recent searches, or run quick actions.
+            Search documents, subjects and modules, reopen recent results, or run quick actions.
           </p>
           <ErrorBoundary
             title="Search could not load"
-            message="The search palette hit an unexpected problem. Close it and try again when you are ready."
+            message="Close the palette and try again."
             className="m-4"
           >
-            <div className="flex items-center gap-3 border-b border-border px-4 py-3">
-              <Command size={18} className="hidden text-muted sm:block" aria-hidden="true" />
-              <Search size={18} className="text-muted sm:hidden" aria-hidden="true" />
+            <div className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-3 sm:px-4">
+              <Command size={18} className="shrink-0 text-muted" aria-hidden="true" />
               <input
                 ref={inputRef}
                 value={searchQuery}
                 onChange={(event) => {
+                  setTipFor(null);
                   setSearchQuery(event.target.value);
                   setActiveIndex(0);
+                  document.getElementById("command-palette-results")?.scrollTo(0, 0);
                 }}
                 onKeyDown={handleKeyDown}
                 role="combobox"
+                aria-label="Search"
                 aria-expanded="true"
                 aria-controls="command-palette-results"
                 aria-activedescendant={items[selectedIndex]?.id}
-                placeholder="Search"
-                className="h-10 min-w-0 flex-1 bg-transparent text-lg font-medium text-foreground outline-none placeholder:text-subtle"
+                placeholder="Search..."
+                className="h-10 min-w-0 flex-1 bg-transparent text-[16px] text-foreground outline-none placeholder:text-subtle focus-visible:ring-0 focus-visible:ring-offset-0 sm:text-lg"
               />
               {hybridAvailable && (
                 <button
                   type="button"
                   aria-pressed={searchMode === "hybrid"}
+                  aria-describedby={showSemanticTip ? "semantic-search-tip" : undefined}
                   onClick={toggleSemanticMode}
-                  className={`motion-hover motion-active inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-bold ${searchMode === "hybrid" ? "border-primary bg-primary/10 text-primary" : "border-border bg-background text-muted hover:bg-surface-hover hover:text-foreground"}`}
+                  className="motion-hover motion-active inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-border-strong bg-surface-hover px-2.5 py-1 text-xs font-medium text-muted hover:bg-accent hover:text-foreground aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground aria-pressed:hover:bg-primary aria-pressed:hover:text-primary-foreground"
                 >
                   <Sparkles size={13} aria-hidden="true" />
-                  <span>Semantic</span>
+                  Semantic
                 </button>
               )}
-              <kbd className="hidden rounded-lg border border-border bg-background px-2 py-1 font-mono text-xs font-bold text-muted sm:inline-flex">
-                {isMac ? "⌘K" : "Ctrl K"}
-              </kbd>
-              <Dialog.Close asChild>
-                <button type="button" aria-label="Close command palette" className="motion-hover motion-active rounded-lg p-1.5 text-muted hover:bg-surface-hover hover:text-foreground">
-                  <X size={18} />
-                </button>
+              <Dialog.Close aria-label="Close command palette" className="motion-hover rounded-lg p-1.5 text-muted hover:bg-surface-hover hover:text-foreground">
+                <X size={18} aria-hidden="true" />
               </Dialog.Close>
             </div>
 
-            <div id="command-palette-results" role="listbox" className="max-h-[68vh] overflow-y-auto p-2">
+            {showSemanticTip && (
+              <div className="relative mx-3 mt-2 flex max-w-[20rem] shrink-0 items-center gap-1 self-end rounded-xl border border-border-strong bg-surface-hover py-1.5 pr-1 pl-3 shadow-sm sm:mr-4">
+                <span aria-hidden="true" className="absolute -top-1 right-[5rem] size-2 rotate-45 border-t border-l border-border-strong bg-surface-hover" />
+                <p id="semantic-search-tip" role="tooltip" aria-live="polite" className="text-sm leading-4 text-muted">
+                  Turn on <strong className="font-medium text-foreground">Semantic</strong> to find documents by meaning, even when the words differ.
+                </p>
+                <button
+                  type="button"
+                  aria-label="Dismiss semantic search tip"
+                  onClick={() => {
+                    setTipFor(null);
+                    inputRef.current?.focus();
+                  }}
+                  className="flex size-8 shrink-0 items-center justify-center rounded-lg text-muted hover:bg-accent hover:text-foreground"
+                >
+                  <X size={14} aria-hidden="true" />
+                </button>
+              </div>
+            )}
+            <div id="command-palette-results" role="listbox" aria-label="Search results" className="min-h-0 overflow-y-auto overscroll-contain divide-y divide-border">
               <div aria-live="polite" className="sr-only">
                 {activeSearching ? "Searching..." : `${items.length} results found`}
               </div>
@@ -429,23 +477,20 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
                   <InlineSpinner label="Searching" size={14} /> Searching documents
                 </div>
               )}
-              {!activeSearching && normalizedQuery && documentItems.length === 0 && !(isHybridActive && trimmedQuery.length < 2) && (
-                <div className="p-3 text-xs font-semibold text-muted">No documents found. Try a subject, module, or quick action.</div>
-              )}
-
               {Object.entries(groupedItems).map(([section, sectionItems]) => (
-                <div key={section} className="py-1">
-                  <div className="flex items-center justify-between px-3 py-2">
-                    <p className="text-xs font-medium text-subtle">{section}</p>
+                <div key={section} role="group" aria-label={section} className="group/section px-2 py-2">
+                  <div className="flex h-7 items-center justify-between px-2.5">
+                    <p className="text-xs font-medium tracking-wide text-subtle uppercase">{section}</p>
                     {section === "Recent" && (
                       <button
                         type="button"
+                        aria-label="Clear recent items"
                         onClick={() => {
                           clearHistory();
                           setActiveIndex(0);
                           inputRef.current?.focus();
                         }}
-                        className="text-xs font-semibold text-muted transition-colors duration-150 hover:text-primary"
+                        className="text-xs text-muted hover:text-foreground focus-visible:opacity-100 sm:opacity-0 sm:group-hover/section:opacity-100"
                       >
                         Clear
                       </button>
@@ -461,15 +506,18 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
                             id={item.id}
                             type="button"
                             role="option"
+                            tabIndex={-1}
                             aria-selected={isActive}
-                            onMouseEnter={() => setActiveIndex(itemIndex)}
+                            onPointerMove={event => {
+                              if (event.pointerType === "mouse") setActiveIndex(itemIndex);
+                            }}
                             onClick={item.action}
-                            className={`motion-hover flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left ${item.historyEntry ? "pr-10" : ""} ${isActive ? "bg-accent text-foreground" : "text-foreground hover:bg-surface-hover"}`}
+                            className={`motion-hover flex min-h-[46px] w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left ${isActive ? "bg-accent" : "hover:bg-surface-hover"}`}
                           >
-                            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-border bg-background">{item.icon}</span>
+                            <span className="flex size-7 shrink-0 items-center justify-center rounded-lg border border-border bg-background text-muted">{item.icon}</span>
                             <span className="min-w-0 flex-1">
                               <span className="flex items-center gap-2">
-                                <span className="truncate text-sm font-bold">{item.label}</span>
+                                <span className="truncate text-base font-medium leading-4 sm:text-sm">{item.label}</span>
                                 {item.badge && (
                                   <span className="shrink-0 rounded-md border border-border bg-background px-1.5 py-0.5 text-xs font-bold text-muted">
                                     {item.badge}
@@ -481,23 +529,23 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
                                   </span>
                                 )}
                               </span>
-                              {item.description && <span className="block truncate text-xs font-semibold text-muted">{item.description}</span>}
+                              {item.description && <span className="block truncate text-xs leading-4 text-muted">{item.description}</span>}
                               {item.snippet && <span className="mt-0.5 line-clamp-2 block text-xs text-muted">{item.snippet}</span>}
                             </span>
-                            {!item.historyEntry && <CornerDownLeft size={14} className={`shrink-0 ${isActive ? "text-primary" : "text-muted"}`} aria-hidden="true" />}
+                            <CornerDownLeft size={15} className={`shrink-0 text-muted ${item.historyEntry ? "invisible sm:visible sm:group-hover:invisible sm:group-focus-within:invisible" : ""}`} aria-hidden="true" />
                           </button>
                           {item.historyEntry && (
                             <button
                               type="button"
-                              aria-label={`Remove ${item.label} from recent searches`}
+                              aria-label={`Remove ${item.label} from recent items`}
                               onClick={() => {
                                 removeFromHistory(item.historyEntry!);
                                 setActiveIndex(0);
                                 inputRef.current?.focus();
                               }}
-                              className="absolute top-1/2 right-3 -translate-y-1/2 p-1 text-muted opacity-0 transition-[color,opacity] duration-150 group-hover:opacity-100 hover:text-primary focus-visible:opacity-100"
+                              className="absolute top-1/2 right-0 flex size-10 -translate-y-1/2 items-center justify-center text-muted hover:text-foreground focus-visible:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
                             >
-                              <X size={12} aria-hidden="true" />
+                              <X size={14} aria-hidden="true" />
                             </button>
                           )}
                         </div>
@@ -507,19 +555,18 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
                 </div>
               ))}
 
-              {!activeSearching && items.length === 0 && (
+              {!activeSearching && items.length === 0 && !(isHybridActive && trimmedQuery.length < 2) && (
                 <div className="flex flex-col items-center justify-center px-6 py-10 text-center">
                   <Search size={24} className="text-muted" aria-hidden="true" />
-                  <p className="mt-3 text-sm font-bold text-foreground">No commands found</p>
-                  <p className="mt-1 text-xs font-semibold text-muted">Try a document title, subject name, module, or action.</p>
+                  <p className="mt-3 text-sm font-semibold">No results found</p>
+                  <p className="mt-1 text-xs text-muted">Try a document title, subject, module, or action.</p>
                 </div>
               )}
             </div>
           </ErrorBoundary>
-
-          <div className="hidden items-center justify-between border-t border-border px-4 py-2 text-xs font-semibold text-muted sm:flex">
-            <span className="flex items-center gap-2"><ArrowRight size={13} /> Use arrow keys to move</span>
-            <span>Enter to open • Esc to close</span>
+          <div className="hidden shrink-0 items-center justify-between border-t border-border px-4 py-1 text-xs text-muted sm:flex [&_kbd]:inline-flex [&_kbd]:h-5 [&_kbd]:items-center [&_kbd]:rounded-md [&_kbd]:border [&_kbd]:border-border [&_kbd]:bg-surface-hover [&_kbd]:px-1">
+            <span className="flex items-center gap-1.5"><kbd><ArrowUp size={12} /><ArrowDown size={12} /></kbd> Navigate</span>
+            <span className="flex items-center gap-1.5"><kbd><CornerDownLeft size={12} /></kbd> Select · <kbd>Esc</kbd> Close</span>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

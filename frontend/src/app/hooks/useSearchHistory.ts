@@ -1,88 +1,75 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { z } from "zod";
 
-const SEARCH_HISTORY_KEY = "cognispace_search_history";
-const MAX_HISTORY_ENTRIES = 8;
+const recentSchema = z.object({
+  href: z.string().regex(/^\/subject\/[^/?#\\]+(?:\/[^/?#\\]+){0,2}$/),
+  label: z.string().min(1),
+  kind: z.enum(["Document", "Note", "Module", "Subject"]),
+  openedAt: z.number().nonnegative(),
+});
 
-const normalizeHistory = (entries: unknown): string[] => {
-    if (!Array.isArray(entries)) return [];
+type Recent = z.infer<typeof recentSchema>;
+export type SearchDestination = Omit<Recent, "openedAt">;
+const limit = 5;
 
-    const seen = new Set<string>();
-    const history: string[] = [];
+function readHistory(key: string): Recent[] {
+  try {
+    return recentSchema.array().parse(JSON.parse(localStorage.getItem(key) ?? "[]")).slice(0, limit);
+  } catch {
+    return [];
+  }
+}
 
-    for (const entry of entries) {
-        if (typeof entry !== "string") continue;
+export function openedAgo(timestamp: number, now: number) {
+  const elapsed = Math.max(0, now - timestamp);
+  const minute = 60_000;
+  const hour = 60 * minute;
+  const day = 24 * hour;
+  if (elapsed < minute) return "just now";
+  if (elapsed < hour) return `${Math.floor(elapsed / minute)}m ago`;
+  if (elapsed < day) return `${Math.floor(elapsed / hour)}h ago`;
+  if (elapsed < 2 * day) return "yesterday";
+  return `${Math.floor(elapsed / day)}d ago`;
+}
 
-        const value = entry.trim();
-        const normalizedValue = value.toLowerCase();
-        if (!value || seen.has(normalizedValue)) continue;
+export function useSearchHistory(accountId: string | undefined, open: boolean) {
+  const key = `revize:search-destinations:${accountId ?? "guest"}`;
+  const [stored, setStored] = useState(() => ({ key, entries: readHistory(key) }));
+  const [now, setNow] = useState(Date.now);
 
-        seen.add(normalizedValue);
-        history.push(value);
+  // Switch lists before rendering a different account's palette.
+  if (stored.key !== key) setStored({ key, entries: readHistory(key) });
 
-        if (history.length === MAX_HISTORY_ENTRIES) break;
-    }
+  useEffect(() => {
+    if (!open) return;
+    const update = () => setNow(Date.now());
+    update();
+    const timer = window.setInterval(update, 60_000);
+    return () => window.clearInterval(timer);
+  }, [open]);
 
-    return history;
-};
-
-const readHistory = (): string[] => {
-    if (typeof window === "undefined") return [];
-
+  const save = useCallback((entries: Recent[]) => {
+    setStored({ key, entries });
     try {
-        return normalizeHistory(JSON.parse(window.localStorage.getItem(SEARCH_HISTORY_KEY) ?? "[]"));
+      if (entries.length) localStorage.setItem(key, JSON.stringify(entries));
+      else localStorage.removeItem(key);
     } catch {
-        return [];
+      // Keep history available in memory when storage is disabled.
     }
-};
+  }, [key]);
 
-const persistHistory = (history: string[]) => {
-    if (typeof window === "undefined") return;
+  const addToHistory = useCallback((destination: SearchDestination) => {
+    const entry = { ...destination, openedAt: Date.now() };
+    save([entry, ...stored.entries.filter(item => item.href !== entry.href)].slice(0, limit));
+  }, [save, stored.entries]);
 
-    try {
-        window.localStorage.setItem(SEARCH_HISTORY_KEY, JSON.stringify(history));
-    } catch {
-        // Search history remains usable in memory when storage is unavailable.
-    }
-};
-
-export const useSearchHistory = () => {
-    const [history, setHistory] = useState<string[]>(readHistory);
-
-    const addToHistory = useCallback((query: string) => {
-        const value = query.trim();
-        if (!value) return;
-
-        setHistory((currentHistory) => {
-            const nextHistory = normalizeHistory([
-                value,
-                ...currentHistory.filter((entry) => entry.toLowerCase() !== value.toLowerCase()),
-            ]);
-            persistHistory(nextHistory);
-            return nextHistory;
-        });
-    }, []);
-
-    const removeFromHistory = useCallback((query: string) => {
-        setHistory((currentHistory) => {
-            const nextHistory = currentHistory.filter((entry) => entry !== query);
-            persistHistory(nextHistory);
-            return nextHistory;
-        });
-    }, []);
-
-    const clearHistory = useCallback(() => {
-        setHistory([]);
-
-        if (typeof window === "undefined") return;
-
-        try {
-            window.localStorage.removeItem(SEARCH_HISTORY_KEY);
-        } catch {
-            // Clearing in-memory history is sufficient when storage is unavailable.
-        }
-    }, []);
-
-    return { history, addToHistory, removeFromHistory, clearHistory };
-};
+  return {
+    history: stored.entries,
+    now,
+    addToHistory,
+    removeFromHistory: (href: string) => save(stored.entries.filter(item => item.href !== href)),
+    clearHistory: () => save([]),
+  };
+}

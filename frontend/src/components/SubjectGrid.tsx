@@ -1,16 +1,18 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { useState, useRef } from "react";
 import { ScrollReveal } from "@/components/ui/Motion";
-import { Subject, Branch, subjectMatchesFilter } from "@/app/lib/api/subjects";
+import { Subject, Branch, subjectMatchesFilters } from "@/app/lib/api/subjects";
 import { ACADEMIC_YEARS } from "@/app/lib/subject-config";
 import { resolveSubjectDesign, spanClass } from "@/app/lib/subject-design";
 import SubjectCard from "@/components/subject/SubjectCard";
 import { CardGrid, EmptyState } from "@/components/layout/SharedLayouts";
-import { BookOpen, Upload } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { BookOpen, Check, Filter, Upload, X } from "lucide-react";
 import { requestUploadPrompt } from "@/app/lib/student-prompts";
 
 interface SubjectGridProps {
+  heading: "h1" | "h2";
   subjects: Subject[];
   subjectCounts: Record<string, number>;
   branches: Branch[];
@@ -18,28 +20,64 @@ interface SubjectGridProps {
   defaultYear?: number | null;
 }
 
-export default function SubjectGrid({ subjects, subjectCounts, branches, defaultBranchId = null, defaultYear = null }: SubjectGridProps) {
+
+type Filters = { branches: number[]; years: number[] };
+
+function FilterGroup({ title, options, selected, onChange }: {
+  title: string;
+  options: readonly { value: number; label: string }[];
+  selected: number[];
+  onChange: (values: number[]) => void;
+}) {
+  return (
+    <fieldset>
+      <legend className="mb-3 text-sm font-medium">{title}</legend>
+      <div className="flex flex-wrap gap-2">
+        {options.map(({ value, label }) => {
+          const checked = selected.includes(value);
+          return (
+            <label key={value} className="relative cursor-pointer">
+              <input
+                type="checkbox"
+                className="peer sr-only"
+                checked={checked}
+                onChange={() => onChange(checked
+                  ? selected.filter(item => item !== value)
+                  : [...selected, value])}
+              />
+              <span className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-border px-3 text-sm font-medium text-muted hover:border-border-strong peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground peer-focus-visible:ring-2 peer-focus-visible:ring-primary peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-surface">
+                <span className="flex size-3.5 items-center justify-center rounded border border-current/50">
+                  {checked && <Check size={12} strokeWidth={2.5} aria-hidden="true" />}
+                </span>
+                {label}
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
+export default function SubjectGrid({ heading: Heading, subjects, subjectCounts, branches, defaultBranchId = null, defaultYear = null }: SubjectGridProps) {
   const [activeIndex, setActiveIndex] = useState(0);
   const elementsRef = useRef<(HTMLElement | null)[]>([]);
 
-  // The profile arrives after first paint, so the branch/year filters follow it until
-  // the student picks something themselves — the override wins from then on.
-  const [branchOverride, setBranchOverride] = useState<{ value: number | null } | null>(null);
-  const [yearOverride, setYearOverride] = useState<{ value: number | null } | null>(null);
-  const branchId = branchOverride ? branchOverride.value : defaultBranchId;
-  const year = yearOverride ? yearOverride.value : defaultYear;
-
-  const filteredSubjects = subjects.filter(sub => subjectMatchesFilter(sub, branchId, year));
-
-  const clearFilters = () => {
-    setBranchOverride({ value: null });
-    setYearOverride({ value: null });
+  // Use the profile until the student changes or clears the selection.
+  const [override, setOverride] = useState<Filters | null>(null);
+  const filters = override ?? {
+    branches: defaultBranchId === null ? [] : [defaultBranchId],
+    years: defaultYear === null ? [] : [defaultYear],
   };
+  const selectedCount = filters.branches.length + filters.years.length;
+  const filteredSubjects = subjects.filter(sub => subjectMatchesFilters(sub, filters.branches, filters.years));
+  const resultLabel = filteredSubjects.length + (filteredSubjects.length === 1 ? " subject" : " subjects");
 
-  useEffect(() => {
+  const applyFilters = (next: Filters) => {
+    setOverride(next);
     setActiveIndex(0);
-    elementsRef.current = elementsRef.current.slice(0, filteredSubjects.length);
-  }, [branchId, year, filteredSubjects.length]);
+  };
+  const clearFilters = () => applyFilters({ branches: [], years: [] });
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>, index: number) => {
     const totalItems = filteredSubjects.length;
@@ -55,35 +93,63 @@ export default function SubjectGrid({ subjects, subjectCounts, branches, default
 
   return (
     <>
-      <div className="mb-6 grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
-        <label className="min-w-0 sm:w-48">
-          <span className="mb-1.5 block text-xs font-medium text-subtle">Branch</span>
-          <select
-            aria-label="Filter by branch"
-            value={branchId ?? ""}
-            onChange={(event) => setBranchOverride({ value: event.target.value ? Number(event.target.value) : null })}
-            className="motion-focus h-9 w-full rounded-lg border border-border bg-surface px-3 text-sm font-medium text-foreground outline-none focus:border-primary"
-          >
-            <option value="">All branches</option>
-            {branches.map((branch) => (
-              <option key={branch.id} value={branch.id}>{branch.code}</option>
-            ))}
-          </select>
-        </label>
-        <label className="min-w-0 sm:w-48">
-          <span className="mb-1.5 block text-xs font-medium text-subtle">Year</span>
-          <select
-            aria-label="Filter by year"
-            value={year ?? ""}
-            onChange={(event) => setYearOverride({ value: event.target.value ? Number(event.target.value) : null })}
-            className="motion-focus h-9 w-full rounded-lg border border-border bg-surface px-3 text-sm font-medium text-foreground outline-none focus:border-primary"
-          >
-            <option value="">All years</option>
-            {ACADEMIC_YEARS.map((academicYear) => (
-              <option key={academicYear.value} value={academicYear.value}>{academicYear.label}</option>
-            ))}
-          </select>
-        </label>
+      <div className="mb-5 flex items-center justify-between gap-2 sm:mb-6">
+        <div>
+          <Heading className="text-[clamp(20px,6.4vw,26px)] leading-tight font-bold tracking-tight text-foreground">
+            Browse subjects
+          </Heading>
+          <p role="status" className="mt-0.5 text-[15px] leading-5 text-muted tabular-nums">Showing {resultLabel}</p>
+        </div>
+        <Dialog.Root>
+          <Dialog.Trigger asChild>
+            <button
+              type="button"
+              className="motion-hover motion-active inline-flex h-11 shrink-0 items-center justify-center gap-2 rounded-2xl border border-border-strong bg-surface px-3 text-[14px] font-medium text-foreground hover:bg-surface-hover min-[370px]:px-4"
+            >
+              <Filter size={16} className="text-muted" aria-hidden="true" />
+              Filter
+              {selectedCount > 0 && (
+                <span className="rounded-full bg-primary px-1.5 text-xs leading-5 text-primary-foreground tabular-nums">
+                  {selectedCount}<span className="sr-only"> selected</span>
+                </span>
+              )}
+            </button>
+          </Dialog.Trigger>
+          <Dialog.Portal>
+            <Dialog.Overlay className="fixed inset-0 z-[110] bg-black/50" />
+            <Dialog.Content className="fixed inset-x-0 bottom-0 z-[111] mx-auto flex max-h-[90dvh] w-full max-w-md flex-col rounded-t-3xl border border-border bg-surface text-foreground shadow-xl sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2 sm:rounded-3xl">
+              <div className="flex items-center justify-between gap-3 px-5 pt-4">
+                <Dialog.Title className="text-xl font-semibold tracking-tight">Filter subjects</Dialog.Title>
+                <Dialog.Close aria-label="Close filters" className="inline-flex size-10 items-center justify-center rounded-full text-muted hover:bg-surface-hover">
+                  <X size={18} aria-hidden="true" />
+                </Dialog.Close>
+              </div>
+              <Dialog.Description className="px-5 text-sm text-muted">Select one or more branches and years.</Dialog.Description>
+              <div className="space-y-5 overflow-y-auto overscroll-contain p-5">
+                {branches.length > 0 && (
+                  <FilterGroup
+                    title="Branch"
+                    options={branches.map(branch => ({ value: branch.id, label: branch.code }))}
+                    selected={filters.branches}
+                    onChange={values => applyFilters({ ...filters, branches: values })}
+                  />
+                )}
+                <FilterGroup
+                  title="Academic year"
+                  options={ACADEMIC_YEARS}
+                  selected={filters.years}
+                  onChange={values => applyFilters({ ...filters, years: values })}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-3 border-t border-border px-5 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+                <button type="button" onClick={clearFilters} disabled={!selectedCount} className="h-11 text-sm font-medium hover:underline disabled:opacity-50">Clear all</button>
+                <Dialog.Close className="h-11 rounded-xl bg-primary px-5 text-sm font-medium text-primary-foreground tabular-nums hover:opacity-90">
+                  Show {resultLabel}
+                </Dialog.Close>
+              </div>
+            </Dialog.Content>
+          </Dialog.Portal>
+        </Dialog.Root>
       </div>
 
       {filteredSubjects.length === 0 ? (
@@ -115,9 +181,9 @@ export default function SubjectGrid({ subjects, subjectCounts, branches, default
                   count={count}
                   design={design}
                   href={`/subject/${sub.slug}`}
-                  tabIndex={activeIndex === index ? 0 : -1}
+                  tabIndex={(activeIndex < filteredSubjects.length ? activeIndex : 0) === index ? 0 : -1}
                   onKeyDown={(e) => handleKeyDown(e, index)}
-                  ref={(el) => { if (el) elementsRef.current[index] = el; }}
+                  ref={(el) => { elementsRef.current[index] = el; }}
                 />
               </ScrollReveal>
             );

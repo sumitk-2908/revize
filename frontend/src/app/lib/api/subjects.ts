@@ -46,24 +46,32 @@ export interface Module {
 
 export const SUBJECT_SELECT = '*, subject_offerings(branch_id, year)';
 
-/** A subject is visible to (branch, year) when it has an offering for that year
- *  that is either branch-specific or common to all branches. */
-export const subjectMatchesFilter = (subject: Subject, branchId: number | null, year: number | null) => {
-  const offerings = subject.subject_offerings || [];
-  if (branchId === null && year === null) return true;
-
-  return offerings.some(o => {
-    const yearMatches = year === null || o.year === year;
-    const branchMatches = branchId === null || o.branch_id === branchId || o.branch_id === null;
-    return yearMatches && branchMatches;
+/** Both selections must match the same offering. A null branch is shared by all branches. */
+export function subjectMatchesFilters(subject: Subject, branchIds: readonly number[], years: readonly number[]) {
+  if (!branchIds.length && !years.length) return true;
+  return (subject.subject_offerings ?? []).some(({ branch_id, year }) => {
+    const branchMatches = !branchIds.length || branch_id === null || branchIds.includes(branch_id);
+    return branchMatches && (!years.length || years.includes(year));
   });
-};
+}
+
+export const subjectMatchesFilter = (subject: Subject, branchId: number | null, year: number | null) =>
+  subjectMatchesFilters(subject, branchId === null ? [] : [branchId], year === null ? [] : [year]);
 
 export const getSubjects = async () => {
   const { data, error } = await supabase.from('subjects').select(SUBJECT_SELECT).order('name');
   if (error) throw error;
   return data as Subject[];
 };
+
+export async function getSearchModules() {
+  const { data, error } = await supabase
+    .from("modules")
+    .select("subject_id, module_number, name")
+    .order("module_number");
+  if (error) throw error;
+  return data;
+}
 
 export const getModulesBySubject = async (subjectId: number) => {
   const { data, error } = await supabase.from('modules').select('*').eq('subject_id', subjectId).order('module_number');

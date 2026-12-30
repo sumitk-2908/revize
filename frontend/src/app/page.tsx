@@ -35,7 +35,7 @@ export default async function Page() {
   const branches = await getCachedBranches();
 
   return (
-    <div className="mx-auto w-full max-w-6xl">
+    <div className="w-full">
       <Suspense fallback={<HomeSkeleton />}>
         <HomeClient
           initialSubjects={subjects}

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Eye, FileQuestion, Upload } from "lucide-react";
 import { trackDocumentStat, toggleUpvote, getUserUpvotes } from "@/app/lib/api/analytics";
 import { deleteDocument, getPaginatedDocumentsByModule } from "@/app/lib/api/documents";
@@ -40,6 +41,7 @@ export default function DocumentInteractiveGrid({
   paginationConfig?: PaginationConfig;
 }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const [deletedIds, setDeletedIds] = useState<number[]>([]);
   const [upvotes, setUpvotes] = useState<number[]>([]);
   const [upvoteCounts, setUpvoteCounts] = useState<Record<number, number>>({});
@@ -323,6 +325,7 @@ export default function DocumentInteractiveGrid({
         };
       });
     }
+    if (paginationConfig) router.refresh();
     setDocumentToDelete(null);
   };
 

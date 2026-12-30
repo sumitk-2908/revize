@@ -3,7 +3,7 @@ import { normalizeTitle } from "@/app/lib/subject-config";
 import DocumentInteractiveGrid from "@/components/subject/DocumentInteractiveGrid";
 import FilterSortControls from "@/components/subject/FilterSortControls";
 import ErrorBoundary from "@/components/ui/ErrorBoundary";
-import { getPaginatedDocumentsByModule } from "@/app/lib/api/documents";
+import { getModuleCategoryCounts, getPaginatedDocumentsByModule } from "@/app/lib/api/documents";
 import Breadcrumb from "@/components/ui/Breadcrumb";
 import { Metadata } from "next";
 import DocumentView, { documentMetadata } from "../document-view";
@@ -84,13 +84,18 @@ export default async function ModulePage({
     ? normalizeTitle(currentModule!.name)
     : `Module ${moduleNumber}`;
 
-  const { data: documents, total: count } = await getPaginatedDocumentsByModule(
+  const { data: documents, total } = await getPaginatedDocumentsByModule(
     moduleNumber,
     1,
     20,
     categoryStr,
     sortStr,
     subjectQueryName
+  );
+  const counts = await getModuleCategoryCounts(
+    moduleNumber,
+    subjectQueryName,
+    categoryStr === "all" && documents.length === total ? documents : undefined,
   );
 
   return (
@@ -101,10 +106,9 @@ export default async function ModulePage({
         <h1 className="font-display text-2xl font-normal tracking-[-0.02em] text-foreground sm:text-3xl">
           {moduleHeading}
         </h1>
-        <p className="mt-1 font-mono text-xs text-subtle tabular-nums">
-          {hasDistinctModuleName ? `Module ${moduleNumber} · ` : ""}
-          {count || 0} document{count === 1 ? "" : "s"}
-        </p>
+        {hasDistinctModuleName && (
+          <p className="mt-1 font-mono text-xs text-subtle tabular-nums">Module {moduleNumber}</p>
+        )}
       </header>
 
       <ErrorBoundary
@@ -112,7 +116,7 @@ export default async function ModulePage({
         message="The module resources hit an unexpected problem. You can retry this grid or keep browsing other sections."
       >
         <div>
-          <FilterSortControls />
+          <FilterSortControls counts={counts} />
           <DocumentInteractiveGrid
             initialDocuments={documents || []}
             subjectSlug={subjectSlug}

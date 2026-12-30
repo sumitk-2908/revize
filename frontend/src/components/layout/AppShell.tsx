@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { PageEnter } from "@/components/ui/Motion";
 
 export const AppShell = ({ children }: { children: React.ReactNode }) => (
-  <div className="flex min-h-[100dvh] flex-col bg-background text-foreground transition-colors duration-200">
+  <div className="flex min-h-[100dvh] w-full flex-col bg-background text-foreground transition-colors duration-200">
     <a
       href="#main-content"
       className="sr-only focus-visible:not-sr-only focus-visible:fixed focus-visible:left-4 focus-visible:top-4 focus-visible:z-[200] focus-visible:rounded-lg focus-visible:bg-primary focus-visible:px-4 focus-visible:py-2.5 focus-visible:text-sm focus-visible:font-medium focus-visible:text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
@@ -17,7 +17,7 @@ export const AppShell = ({ children }: { children: React.ReactNode }) => (
 );
 
 export const ShellContent = ({ children }: { children: React.ReactNode }) => (
-  <div className="mx-auto flex w-full max-w-[1440px] flex-1">
+  <div className="flex w-full flex-1">
     {children}
   </div>
 );

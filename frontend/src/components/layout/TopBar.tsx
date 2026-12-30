@@ -19,13 +19,14 @@ import { DiscoveryTooltip } from "@/components/ui/DiscoveryTooltip";
 import { supabase } from "@/app/lib/api/core";
 import { forwardRef } from "react";
 
-const SearchTrigger = forwardRef<HTMLButtonElement, { onOpen: () => void; isMac: boolean }>(
-  ({ onOpen, isMac, ...props }, ref) => (
+const SearchTrigger = forwardRef<HTMLButtonElement, { onOpen: () => void; isMac: boolean; open: boolean }>(
+  ({ onOpen, isMac, open, ...props }, ref) => (
     <button
       ref={ref}
       type="button"
       onClick={onOpen}
       aria-haspopup="dialog"
+      aria-expanded={open}
       className="motion-hover motion-active flex h-9 w-full items-center justify-between gap-2 rounded-lg border border-border bg-surface-hover px-3 text-left text-muted hover:bg-surface hover:text-foreground md:h-9 md:max-w-md lg:max-w-xl"
       {...props}
     >
@@ -33,9 +34,11 @@ const SearchTrigger = forwardRef<HTMLButtonElement, { onOpen: () => void; isMac:
         <Search size={17} aria-hidden="true" />
         <span className="truncate text-sm font-medium">Search</span>
       </span>
-      <kbd className="hidden shrink-0 rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono text-xs font-normal text-subtle md:inline-flex">
-        {isMac ? "⌘K" : "Ctrl K"}
-      </kbd>
+      {!open && (
+        <kbd className="hidden shrink-0 rounded-md border border-border bg-surface px-1.5 py-0.5 font-mono text-xs font-normal text-subtle md:inline-flex">
+          {isMac ? "⌘K" : "Ctrl K"}
+        </kbd>
+      )}
     </button>
   )
 );
@@ -123,7 +126,7 @@ export const TopBar = () => {
 
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-surface">
-      <div className="mx-auto flex min-h-14 w-full max-w-[1440px] items-center gap-2 px-3 py-2 md:min-h-[60px] md:gap-4 md:px-6 md:py-0">
+      <div className="flex min-h-14 w-full items-center gap-2 px-3 py-2 md:min-h-[60px] md:gap-4 md:px-6 md:py-0">
 
         <div className="flex shrink-0 items-center">
           <Link href="/" aria-label="Revize home" className="flex items-center gap-2.5 rounded-lg p-0.5 lg:hidden">
@@ -156,7 +159,7 @@ export const TopBar = () => {
 
         <div className="flex min-w-0 flex-1 justify-center">
           <DiscoveryTooltip featureKey="command_palette" text="Quickly find subjects, modules, or documents" side="bottom">
-            <SearchTrigger onOpen={() => setIsCommandOpen(true)} isMac={isMac} />
+            <SearchTrigger open={isCommandOpen} onOpen={() => setIsCommandOpen(true)} isMac={isMac} />
           </DiscoveryTooltip>
         </div>
 

@@ -98,36 +98,11 @@ export default function HomeClient({ initialSubjects, counts, branches }: HomeCl
             <LandingHero />
           </motion.div>
         )}
-
-        {authStatus === "authenticated" && (
-          <motion.section
-            key="greeting"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            className="mb-6 flex flex-wrap items-baseline justify-between gap-3 border-b border-border pb-5"
-          >
-            <div className="min-w-0">
-              <h1 className="font-display text-4xl font-normal tracking-[-0.02em] text-foreground">
-                Subjects
-              </h1>
-              <p className="mt-1 text-base text-muted">
-                Browse approved materials by subject and module
-              </p>
-            </div>
-          </motion.section>
-        )}
       </AnimatePresence>
 
       <motion.section id="subjects" layout className={authStatus !== "authenticated" ? "border-t border-border pt-10" : ""}>
-        {authStatus !== "authenticated" && (
-          <div className="mb-6">
-            <h2 className="font-display text-3xl font-normal tracking-[-0.02em] text-foreground">Browse subjects</h2>
-            <p className="mt-1 text-base text-muted">Filter by branch and academic year to find materials for your courses</p>
-          </div>
-        )}
         <SubjectGrid
+          heading={authStatus === "authenticated" ? "h1" : "h2"}
           subjects={sortedSubjects}
           subjectCounts={counts}
           branches={branches}

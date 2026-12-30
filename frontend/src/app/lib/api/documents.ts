@@ -78,6 +78,43 @@ export const getPaginatedDocumentsByModule = async (
   };
 };
 
+export async function getModuleCategoryCounts(
+  moduleId: number,
+  subjectName: string,
+  completeList?: Pick<DocumentRecord, "category">[],
+) {
+  const counts = { all: 0, notes: 0, pyq: 0, tutorial_sheet: 0, syllabus: 0 };
+  function tally(rows: Pick<DocumentRecord, "category">[]) {
+    for (const { category } of rows) {
+      counts.all++;
+      if (category === "notes" || category === "pyq" || category === "tutorial_sheet" || category === "syllabus") {
+        counts[category]++;
+      }
+    }
+  }
+
+  if (completeList) {
+    tally(completeList);
+    return counts;
+  }
+
+  // Filtered or paginated results omit other categories. Read only category
+  // values in stable order, respecting the server's maximum response size.
+  do {
+    const { data, count, error } = await supabase
+      .from("documents")
+      .select("category", { count: "exact" })
+      .eq("module_id", moduleId)
+      .eq("status", "approved")
+      .ilike("subject", subjectName)
+      .order("id")
+      .range(counts.all, counts.all + 999);
+    if (error || !data) return null;
+    tally(data);
+    if (count === null || counts.all >= count || !data.length) return counts;
+  } while (true);
+}
+
 export interface SearchOptions {
   query?: string;
   page?: number;

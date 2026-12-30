@@ -140,23 +140,15 @@ export default function DocumentCard({
   ) : null;
 
   return (
-    <article className="group motion-hover flex flex-col rounded-xl border border-border bg-surface p-4 shadow-[0_1px_2px_rgba(17,17,19,0.03)] hover:border-border-strong dark:shadow-none">
-
-      {isSuggestion && badgeText && (
-        <span className="mb-3 self-start rounded-md border border-border bg-surface-hover px-2 py-0.5 text-xs font-medium text-muted">
-          {badgeText}
-        </span>
-      )}
-
-      {/* Unobstructed thumbnail frame with consistent ratio and dark-mode attenuation */}
-      <div className="relative mb-3 flex aspect-[16/10] w-full items-center justify-center overflow-hidden rounded-lg border border-border bg-surface-hover">
+    <article className="group motion-hover flex flex-col rounded-xl border border-border bg-surface shadow-[0_1px_2px_rgba(17,17,19,0.03)] hover:border-border-strong dark:shadow-none">
+      <div className="relative flex h-48 w-full shrink-0 items-center justify-center overflow-hidden rounded-t-xl bg-surface-hover">
         {doc.thumbnail_url ? (
           <Image
             src={doc.thumbnail_url}
             alt={`${doc.title} thumbnail`}
             fill
             sizes="(max-width: 768px) 100vw, 33vw"
-            className="motion-hover size-full object-contain object-center opacity-95 group-hover:opacity-100 dark:brightness-[0.88] dark:contrast-[1.04]"
+            className="motion-hover h-full w-full object-cover object-top opacity-95 group-hover:opacity-100 dark:brightness-[0.88] dark:contrast-[1.04]"
           />
         ) : (
           <div className="flex flex-col items-center gap-2 text-subtle">
@@ -165,7 +157,12 @@ export default function DocumentCard({
         )}
       </div>
 
-      <div className="flex flex-1 flex-col">
+      <div className="flex flex-1 flex-col px-4 pt-3">
+        {isSuggestion && badgeText && (
+          <span className="mb-3 self-start rounded-md border border-border bg-surface-hover px-2 py-0.5 text-xs font-medium text-muted">
+            {badgeText}
+          </span>
+        )}
         {/* Category badge, file type chip, bookmark, and separated admin overflow menu */}
         <div className="mb-2 flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -226,7 +223,7 @@ export default function DocumentCard({
       </div>
 
       {/* Bottom action row */}
-      <div className="mt-3 flex items-center gap-2 border-t border-border pt-3">
+      <div className="mx-4 mt-3 mb-4 flex items-center gap-2 border-t border-border pt-3">
         <Link
           href={docHref}
           aria-label={`Open ${normalizeTitle(doc.title)}`}
