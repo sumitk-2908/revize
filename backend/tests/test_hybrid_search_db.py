@@ -19,8 +19,8 @@ PROFILE_B = "sarvam:embeddinggemma-2:v2:768"
 LEGACY_PROFILE = "openai:text-embedding-3-small:v1:1536"
 
 
-def _vec(first: float, dimensions: int = 768) -> str:
-    return "[" + ",".join([repr(first), *(["0.0"] * (dimensions - 1))]) + "]"
+def _vec(first: float, dimensions: int = 768, *, second: float = 0.0) -> str:
+    return "[" + ",".join([repr(first), repr(second), *(["0.0"] * (dimensions - 2))]) + "]"
 
 
 def _has_vector_column(db, column: str) -> bool:
@@ -336,18 +336,27 @@ def test_hybrid_search_provenance_filters_and_vectors():
                 ).fetchall()
                 == []
             )
-            # Matching profile finds semantic hit with verified page 7.
+            # Cosine similarities just above and below the 0.68 pilot threshold.
             sem = db.execute(
                 """
                 SELECT * FROM public.search_documents_hybrid(
                     '', %s, %s, %s
                 )
                 """,
-                (_vec(1.0), PROFILE_A, subject),
+                (_vec(0.69, second=0.724), PROFILE_A, subject),
             ).fetchall()
             assert len(sem) == 1
             assert sem[0]["match_type"] == "semantic"
             assert sem[0]["page_number"] == 7
+            assert db.execute(
+                "SELECT * FROM public.search_documents_hybrid('', %s, %s, %s)",
+                (_vec(0.67, second=0.742), PROFILE_A, subject),
+            ).fetchall() == []
+            weak_semantic = db.execute(
+                "SELECT * FROM public.search_documents_hybrid('lattice', %s, %s, %s)",
+                (_vec(0.1, second=1.0), PROFILE_A, subject),
+            ).fetchall()
+            assert weak_semantic == rows
             # Function parameters do not enforce vector dimensions in Postgres.
             assert db.execute(
                 "SELECT * FROM public.search_documents_hybrid('', %s, %s, %s)",
