@@ -568,6 +568,10 @@ export type Database = {
           ocr_issues: string[]
           ocr_quality_score: number | null
           reasoning: string | null
+          request_id: string | null
+          sampled: boolean
+          source_metadata: Json | null
+          source_revision: string | null
           suggested_category: string | null
           suggested_module: number | null
           suggested_subject: string | null
@@ -583,6 +587,10 @@ export type Database = {
           ocr_issues?: string[]
           ocr_quality_score?: number | null
           reasoning?: string | null
+          request_id?: string | null
+          sampled?: boolean
+          source_metadata?: Json | null
+          source_revision?: string | null
           suggested_category?: string | null
           suggested_module?: number | null
           suggested_subject?: string | null
@@ -597,6 +605,10 @@ export type Database = {
           ocr_issues?: string[]
           ocr_quality_score?: number | null
           reasoning?: string | null
+          request_id?: string | null
+          sampled?: boolean
+          source_metadata?: Json | null
+          source_revision?: string | null
           suggested_category?: string | null
           suggested_module?: number | null
           suggested_subject?: string | null

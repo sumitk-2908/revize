@@ -5,7 +5,7 @@ import json
 import base64
 import hashlib
 import uuid
-from enum import Enum
+from app.categories import DocCategory
 from fastapi import APIRouter, File, Form, UploadFile, HTTPException, Request, Depends
 from app.auth import verify_admin, verify_token, assert_aal2
 from app.storage import upload_to_r2, delete_from_r2, key_from_public_url, document_storage_key
@@ -56,13 +56,6 @@ THUMBNAIL_MAX_EDGE = 600
 UPLOAD_CHUNK_BYTES = 1024 * 1024
 
 from app.db import supabase
-
-
-class DocCategory(str, Enum):
-    notes = "notes"
-    pyq = "pyq"
-    syllabus = "syllabus"
-    tutorial_sheet = "tutorial_sheet"
 
 
 # ---------------------------------------------------------------------------

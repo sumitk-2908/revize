@@ -43,6 +43,7 @@ class Settings(BaseSettings):
     EMBEDDINGS_ENABLED: bool = False
     EMBEDDINGS_MODEL_VERSION: str = Field("v1", pattern=r"^[a-zA-Z0-9._-]{1,64}$")
 
+    AI_TRIAGE_ENABLED: bool = False
     # Server-side daily request quota per signed-in user for live student AI calls.
     AI_CHAT_ENABLED: bool = False
     AI_TUTOR_ENABLED: bool = False

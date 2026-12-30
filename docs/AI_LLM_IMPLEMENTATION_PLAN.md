@@ -86,6 +86,8 @@ In `frontend/src/app/portal-admin/analytics/page.tsx`, add 7/30/90-day action co
 
 **Gate** — Verify blank page 2 followed by text on page 3, mixed scans, giant paragraphs, no text, repeated headers, concurrent builds, failed swaps, duplicate events, withdrawal and replacement while indexing. A second run on unchanged input does no extra work.
 
+Proceed to PR 4 with manual indexing on staging. PR 3.1 is the final task before merging `staging` into `master`. See the pre-merge checklist at the end of this plan.
+
 ## 5. PR 4 — Signed-in document chat
 
 Mount `backend/app/routers/ai_assistant.py` under `/api/v1/ai` in `main.py`. Keep the existing `/api/v1/documents/{id}/ai-content` contracts. Use `verify_token` for student operations and `verify_admin` for admin membership plus AAL2. Do not accept actor IDs or caller-supplied chat history. Move synchronous Supabase calls off the async event loop, especially during streaming.
@@ -204,3 +206,15 @@ Pop-Location
 Use independent server switches for live chat, tutor, grading, embeddings, hybrid search, triage and external fallback. Default new features off. Disable the affected switch first, drain jobs and reservations, leave protected records intact and keep curated reads, manual drafts and default search working. Revert an index pointer only for the same source revision. Never roll back access restrictions or restore the retired provider. Update `docs/ENV_VARS.md`, the stale AI statement in `docs/ARCHITECTURE.md:58`, deployment settings and the support runbook alongside the corresponding PR.
 
 The backend owner signs off provider contracts and quota accounting. The database owner verifies privileges and migration rehearsal. The frontend owner verifies study state, accessibility and streaming behavior. The product owner confirms the pilot budget, retention, allowed processors and grading expectations before real student traffic. These decisions need not block the Groq client repair or offline evaluation.
+
+## 8. PR 3.1 — Final task before merging staging into master
+
+Keep indexing manual during feature development. After approving or replacing test documents, follow the [document index runbook](DEPLOYMENT.md#document-index). Test both indexed retrieval and the unindexed fallback in PR 4.
+
+Complete this checklist last, before merging `staging` into `master`.
+
+- [ ] Verify the deployed worker's `INDEX_DATABASE_URL` targets staging and has the required permissions without logging credentials.
+- [ ] Choose a scheduler and automate deferred OCR and lexical indexing. Bound each batch and prevent skipped or failing files from blocking later documents.
+- [ ] Report failures, stale jobs and the last successful run. Test retries and recovery after interruption.
+- [ ] Verify a newly approved mixed PDF becomes searchable with correct page references. Check replacement and withdrawal invalidate old evidence immediately.
+- [ ] Observe two consecutive scheduled runs. Confirm unchanged sources do no extra work and each indexed document has one active generation.

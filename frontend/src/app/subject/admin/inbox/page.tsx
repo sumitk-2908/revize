@@ -473,7 +473,7 @@ function AdminInboxAuditingContent() {
                   <span className="rounded-full bg-warning/10 px-2.5 py-1 text-xs font-extrabold tracking-wider text-warning uppercase">PENDING</span>
                 </div>
                 <h3 className="mt-3 line-clamp-2 min-h-[2rem] text-base font-bold tracking-tight text-foreground">{doc.title}</h3>
-                <p className="mt-2 text-sm font-semibold text-muted">{doc.subject} • Module {doc.module_id || 1}</p>
+                <p className="mt-2 text-sm font-semibold text-muted">{doc.subject}{doc.module_id != null && ` • Module ${doc.module_id}`}</p>
                 <div className="mt-2 flex flex-col gap-2">
                   {approvedDuplicateMatches[doc.id] && (
                     <div className="rounded-lg border border-primary/20 bg-primary/5 p-2 text-xs text-primary">
@@ -527,7 +527,7 @@ function AdminInboxAuditingContent() {
                   <span className="rounded-full bg-success/10 px-2.5 py-1 text-xs font-extrabold tracking-wider text-success uppercase">Approved</span>
                 </div>
                 <h3 className="mt-3 line-clamp-2 min-h-[2rem] text-base font-bold tracking-tight text-foreground">{doc.title}</h3>
-                <p className="mt-2 text-sm font-semibold text-muted">{doc.subject} • Module {doc.module_id || 1}</p>
+                <p className="mt-2 text-sm font-semibold text-muted">{doc.subject}{doc.module_id != null && ` • Module ${doc.module_id}`}</p>
 
                 <div className="mt-3 flex flex-wrap gap-1.5">
                   {AI_KINDS.map(({ kind, label }) => (

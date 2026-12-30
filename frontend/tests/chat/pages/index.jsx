@@ -5,6 +5,7 @@ import { SidebarProvider } from "@/app/context/SidebarContext";
 import { CommandPalette } from "@/components/layout/CommandPalette";
 import { AuthModal } from "@/components/layout/modals/AuthModal";
 import AiStudyTools from "@/components/subject/AiStudyTools";
+import AiContentPanel from "@/components/subject/AiContentPanel";
 import { supabase } from "@/app/lib/api/core";
 
 // Exercise the actual study panel, auth subscriptions and fetch client offline.
@@ -15,7 +16,9 @@ function changeAccount(id) {
   listeners.forEach((notify) => notify("INITIAL_SESSION", session));
 }
 supabase.auth.getSession = async () => ({ data: { session }, error: null });
-supabase.auth.mfa.getAuthenticatorAssuranceLevel = async () => ({ data: { currentLevel: "aal1" } });
+supabase.auth.mfa.getAuthenticatorAssuranceLevel = async () => ({
+  data: { currentLevel: session?.access_token === "admin-aal2" ? "aal2" : "aal1" },
+});
 supabase.auth.onAuthStateChange = (notify) => {
   listeners.add(notify);
   notify("INITIAL_SESSION", session);
@@ -27,6 +30,7 @@ export function getServerSideProps({ query }) {
     props: {
       summary: query.summary ? { text: "Published overview", keyPoints: [] } : null,
       search: query.search === "1",
+      triage: query.triage === "1",
     },
   };
 }
@@ -52,7 +56,7 @@ function SearchFixture() {
   );
 }
 
-export default function Fixture({ summary, search }) {
+export default function Fixture({ summary, search, triage }) {
   const [client] = useState(() => new QueryClient());
   return (
     <QueryClientProvider client={client}>
@@ -60,7 +64,12 @@ export default function Fixture({ summary, search }) {
         <button onClick={() => changeAccount("alice")}>Alice</button>
         <button onClick={() => changeAccount("bob")}>Bob</button>
         <button onClick={() => changeAccount(null)}>Sign out</button>
-        {search ? <SearchFixture /> : <AiStudyTools documentId={7} summary={summary} />}
+        {triage ? (
+          <>
+            <button onClick={() => changeAccount("admin-aal2")}>Verify admin MFA</button>
+            <AiContentPanel documentId={7} title="Statistics notes" />
+          </>
+        ) : search ? <SearchFixture /> : <AiStudyTools documentId={7} summary={summary} />}
       </AuthProvider>
     </QueryClientProvider>
   );

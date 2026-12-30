@@ -43,6 +43,7 @@ Do not commit `.env`, `.env.*`, `*.env`, service-role keys, private signing keys
 | `SARVAM_FALLBACK_ENABLED` | Optional | Default false. Allows one Sarvam retry on Groq timeout or outage for curated summaries, flashcards and quizzes only. No automatic provider switch for student interactions. |
 | `SARVAM_MONTHLY_BUDGET_INR`, `SARVAM_TOTAL_BUDGET_INR` | Required for Sarvam | Both default to 0. Set positive UTC monthly and cumulative INR ceilings on the same database for all text, query and backfill calls. Preserve dispatch history. |
 | `SARVAM_TEXT_MAX_INR_PER_MILLION`, `SARVAM_EMBEDDING_MAX_INR_PER_MILLION` | Optional | Conservative ceilings per million tokens, default 25 for text and 2 for embeddings. Review [Sarvam rates](https://docs.sarvam.ai/api/getting-started/pricing) before deployment and at the end of the 2026 introductory period. Increase if needed. |
+| `AI_TRIAGE_ENABLED` | Optional | Defaults to false. Enables paid metadata suggestions for AAL2 admins after the PR 7 migration. Extraction diagnostics, duplicate checks and re-extraction work independently. |
 | `AI_CHAT_ENABLED` | Optional | Enables signed-in document chat. Defaults to false. |
 | `AI_TUTOR_ENABLED` | Optional | Enables Tutor Lab explanations and practice independently of chat. Defaults to false. Requires configured explanation and practice routes and the tutor migration. |
 | `AI_GRADING_ENABLED` | Optional | Enables formative short-answer grading within Tutor Lab. Defaults to false. Keep off until calibration passes. |

@@ -15,6 +15,7 @@ os.environ["SARVAM_TASKS"] = "[]"
 os.environ["SARVAM_API_KEY"] = ""
 os.environ["EMBEDDINGS_ENABLED"] = "false"
 os.environ["AI_SEARCH_PILOT_USER_IDS"] = "[]"
+os.environ["AI_TRIAGE_ENABLED"] = "false"
 os.environ["AI_HYBRID_SEARCH_ENABLED"] = "false"
 
 from httpx import AsyncClient, ASGITransport

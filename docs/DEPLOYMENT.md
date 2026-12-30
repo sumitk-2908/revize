@@ -179,3 +179,9 @@ Before enabling `AI_HYBRID_SEARCH_ENABLED=true` or `EMBEDDINGS_ENABLED=true` for
 3. Verify the default signed-out Command Palette path still sends only `GET /api/v1/documents/search` and never calls `/api/v1/ai/search/hybrid`.
 
 To roll back, set `AI_HYBRID_SEARCH_ENABLED=false` and/or `EMBEDDINGS_ENABLED=false`. Ordinary search remains unaffected, and exhausted or failing embeddings degrade automatically to keyword mode.
+
+## Admin triage
+
+Apply `20261230000001_admin_triage.sql` after the earlier AI migrations. Run `supabase/tests/ai_triage.sql` on a disposable migrated database. Deploy the API and inbox with `AI_TRIAGE_ENABLED=false`. Verify admin MFA, pending-document isolation, extraction diagnostics and duplicate results on synthetic uploads. Confirm that the selected processor may receive pending material before enabling `AI_TRIAGE_ENABLED=true` on the backend. Triage shares the admin generation allowance. Set the flag back to false to stop new classification requests while preserving suggestions and local checks.
+
+The duplicate thresholds use labeled synthetic pairs in `backend/tests/test_ai_duplicates.py`. Check representative approved copies, revisions and distinct materials before relying on the ranking in a pilot.

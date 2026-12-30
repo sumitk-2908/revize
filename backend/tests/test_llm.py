@@ -466,13 +466,14 @@ async def test_triage(monkeypatch):
         "suggested_module": None,
         "suggested_category": None,
         "suggested_tags": [],
-        "ocr_quality_score": 90,
-        "ocr_issues": [],
         "confidence": 0.5,
         "reasoning": "ok",
     }
-    calls = _install(monkeypatch, _ok(payload))
-    result = await llm.triage_document(title="Title", content_text="x", subjects=[])
+    calls = _install(monkeypatch, _ok(payload, model="provider/model-2026"))
+    empty = await llm.triage_document(title="Title", content_text="  ", subjects={})
+    assert empty.code == "invalid_input" and not calls
+    result = await llm.triage_document(title="Title", content_text="x", subjects={})
+    assert result.model == "provider/model-2026"
     assert result.data.suggested_subject is None
     schema = calls[0]["body"]["response_format"]["json_schema"]["schema"]
     assert set(schema["required"]) == payload.keys()

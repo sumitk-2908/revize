@@ -91,6 +91,7 @@ class Action:
     started: float = field(default_factory=time.monotonic)
     first_token_ms: int | None = None
     draft_id: str | None = None
+    settled: bool = False
 
     def elapsed(self):
         return round((time.monotonic() - self.started) * 1000)
@@ -119,7 +120,7 @@ class Action:
             raise
         finally:
             current.reset(token)
-            if self.draft_id is None:
+            if not self.settled:
                 await self.finish(outcome, reset)
 
     async def save(self, draft: dict, model: str):
@@ -133,6 +134,7 @@ class Action:
         if not result.get("draft"):
             raise HTTPException(503, "Draft save unavailable.")
         self.draft_id = result["draft"]["id"]
+        self.settled = True
         return result["draft"]
 
     async def dispatch(self, provider: str, model: str, tokens: int) -> int:

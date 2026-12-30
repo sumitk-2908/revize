@@ -223,6 +223,9 @@ def test_document_delete_still_resolves(test_client):
     "method,path",
     [
         ("get", "/api/v1/documents/12/ai-content"),
+        ("get", "/api/v1/documents/12/ai-content/triage"),
+        ("post", "/api/v1/documents/12/ai-content/triage"),
+        ("post", "/api/v1/documents/12/ai-content/re-extract"),
         ("post", "/api/v1/documents/12/ai-content/generate"),
         ("put", "/api/v1/documents/12/ai-content"),
         ("post", "/api/v1/documents/12/ai-content/publish"),
@@ -253,6 +256,9 @@ def _aal_token(aal: str) -> str:
     "method,path,body",
     [
         ("get", "/api/v1/documents/12/ai-content", None),
+        ("get", "/api/v1/documents/12/ai-content/triage", None),
+        ("post", "/api/v1/documents/12/ai-content/triage", None),
+        ("post", "/api/v1/documents/12/ai-content/re-extract", None),
         ("post", "/api/v1/documents/12/ai-content/generate", {"kind": "summary"}),
         ("put", "/api/v1/documents/12/ai-content", {"kind": "summary", "payload": _SUMMARY}),
         ("post", "/api/v1/documents/12/ai-content/publish", {"kind": "summary", "version": 1}),
@@ -449,7 +455,7 @@ def test_generate_is_503_with_no_provider_configured(store, as_admin, test_clien
     )
 
     assert response.status_code == 503
-    assert "Paste content generated elsewhere" in response.json()["detail"]
+    assert "Check provider settings" in response.json()["detail"]
 
 
 def test_generate_is_422_when_the_document_has_no_extracted_text(store, as_admin, test_client, monkeypatch):
@@ -462,7 +468,7 @@ def test_generate_is_422_when_the_document_has_no_extracted_text(store, as_admin
     )
 
     assert response.status_code == 422
-    assert "Paste content generated from the file itself" in response.json()["detail"]
+    assert "Try re-extraction" in response.json()["detail"]
 
 
 def test_generate_is_502_when_the_model_returns_nothing_usable(store, as_admin, test_client, monkeypatch):

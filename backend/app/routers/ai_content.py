@@ -17,6 +17,7 @@ entirely, `Depends(verify_admin)` — an `admins` row *plus* AAL2 TOTP — **is*
 authorization boundary. There is no defence in depth from Postgres on this path.
 """
 
+import asyncio
 import json
 from enum import Enum
 from typing import Any, Optional
@@ -27,7 +28,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, ValidationError
 from slowapi import Limiter
 
-from app import ai_admission, llm
+from app import admin_extraction, ai_admission, ai_triage, llm
 from app.auth import verify_admin
 from app.llm_budget import STRUCTURED_INPUT, STRUCTURED_OUTPUT
 from app.db import supabase
@@ -309,6 +310,54 @@ async def _paid_admin(request: Request, admin: dict = Depends(verify_admin)):
     return admin
 
 
+class TriageRequest(BaseModel):
+    client_request_id: UUID
+
+
+async def _triage_document(document_id: int):
+    doc = await asyncio.to_thread(_document_or_404, document_id, ai_triage.FIELDS)
+    if doc["status"] not in {"pending", "approved"}:
+        raise HTTPException(409, "Triage requires a pending or approved document.")
+    return doc
+
+
+@router.get("/{document_id}/ai-content/triage")
+@limiter.limit("30/minute")
+async def triage_status(request: Request, document_id: int, admin: dict = Depends(verify_admin)):
+    try:
+        return await ai_triage.status(supabase, await _triage_document(document_id))
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503, "Document diagnostics unavailable.") from None
+
+
+@router.post("/{document_id}/ai-content/triage")
+@ai_admission.limiter.limit("10/minute")
+async def run_triage(
+    request: Request, document_id: int, payload: TriageRequest, admin: dict = Depends(_paid_admin),
+):
+    try:
+        return await ai_triage.generate(
+            supabase, await _triage_document(document_id), admin["id"], payload.client_request_id,
+        )
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503, "Could not complete document triage.") from None
+
+
+@router.post("/{document_id}/ai-content/re-extract")
+@limiter.limit("3/minute")
+async def re_extract(request: Request, document_id: int, admin: dict = Depends(verify_admin)):
+    try:
+        return await admin_extraction.re_extract(supabase, await _triage_document(document_id))
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503, "Could not re-extract document text.") from None
+
+
 @router.post("/{document_id}/ai-content/generate")
 @ai_admission.limiter.limit("10/minute")
 async def generate_ai_content(
@@ -322,7 +371,7 @@ async def generate_ai_content(
         if not llm.is_configured():
             raise HTTPException(
                 status_code=503,
-                detail="No LLM provider is configured. Paste content generated elsewhere instead.",
+                detail="No LLM provider is configured. Check provider settings instead.",
             )
 
         try:
@@ -337,7 +386,7 @@ async def generate_ai_content(
                 status_code=422,
                 detail=(
                     "No searchable text was extracted from this document, so there is "
-                    "nothing to send a model. Paste content generated from the file itself."
+                    "nothing to send a model. Try re-extraction."
                 ),
             )
 
@@ -365,7 +414,7 @@ async def generate_ai_content(
                     status_code=502,
                     detail=(
                         "The model returned no usable output — it may be out of quota for "
-                        "today. Try again later, or paste content generated elsewhere."
+                        "today. Try again later."
                     ),
                 )
 
