@@ -698,6 +698,44 @@ async def test_sarvam_primary_by_task(monkeypatch, admission):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("provider", ["sarvam", "groq"])
+async def test_explanation_wire_format(monkeypatch, provider):
+    answer = dict(explanation="FIFO", key_takeaways=["First in, first out"],
+                  example="A waiting line", common_pitfall="Confusing a queue with a stack")
+    flat = provider == "sarvam"
+    payload = dict(cited=[1], **answer) if flat else dict(cited=[1], result=answer)
+    calls = _install(monkeypatch, _ok(payload))
+    if flat:
+        _enable_sarvam("tutor_explain")
+    result = await llm.explain_concept("Queue", ["A queue is FIFO."])
+    assert result.data.cited == [1]
+    assert result.data.result.model_dump() == answer
+    body = calls[0]["body"]
+    schema = body["response_format"]["json_schema"]["schema"]
+    assert set(schema["required"]) == set(payload)
+    assert ("result null" in body["messages"][0]["content"]) == (not flat)
+
+
+@pytest.mark.asyncio
+async def test_sarvam_explanation_abstains_without_retry(monkeypatch):
+    calls = _install(monkeypatch, _ok(dict(cited=[], explanation="", key_takeaways=[],
+                                           example="", common_pitfall="")))
+    _enable_sarvam("tutor_explain")
+    result = await llm.explain_concept("Queue", ["Triangle angles"])
+    assert result.data.cited == [] and result.data.result is None
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_sarvam_explanation_rejects_null_and_empty_cited_answers(monkeypatch):
+    _install(monkeypatch, _ok(dict(cited=[1], result=None)),
+             _ok(dict(cited=[1], explanation="", key_takeaways=[], example="", common_pitfall="")))
+    _enable_sarvam("tutor_explain")
+    result = await llm.explain_concept("Queue", ["A queue is FIFO."])
+    assert result.code == "invalid_output"
+
+
+@pytest.mark.asyncio
 async def test_sarvam_stream(monkeypatch, admission):
     wire = (
         'data: {"choices":[{"delta":{"reasoning_content":"private"}}]}\n\n'
