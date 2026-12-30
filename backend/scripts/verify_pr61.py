@@ -19,7 +19,7 @@ assert hashlib.sha256(text.encode()).hexdigest()=="2491bfadbc83079f13b070890bd6d
 docs,cases=json.loads(text)
 
 def rid(n):
-    return UUID(f"ad83688d-a502-4051-b35a-a9925efc00{n:02}")
+    return UUID(f"bd83688d-a502-4051-b35a-a9925efc00{n:02}")
 
 def log(*args):
     print("R10A",*args,flush=True)
@@ -67,6 +67,8 @@ def measure(db,ids,i,vector,embed_ms):
         out.extend([rank,int(support),round(1000*(time.monotonic()-start),2)])
     return [*out,embed_ms]
 
+BLOCKED=[37]
+
 async def run():
     if (os.getenv("RENDER_SERVICE_NAME")!="revize-staging-backend" or os.getenv("RENDER_GIT_BRANCH")!="staging"
         or urlparse(os.environ["SUPABASE_URL"]).hostname!="kzdifzdtuyyzlavaibov.supabase.co"
@@ -92,7 +94,7 @@ async def run():
         kw["user_id"]=None
         record(**kw)
     ai_telemetry.log_ai_usage=safe_log
-    settings.AI_SEARCH_DAILY_LIMIT_PER_USER=70
+    settings.AI_SEARCH_DAILY_LIMIT_PER_USER=71
     settings.AI_SEARCH_PILOT_USER_IDS=frozenset([UUID(ACTOR)])
     corpus=[c["content"] for d in docs for c in d[-1]]
     # Cross-document benchmark has no persistent document ID. Charge its global
@@ -107,9 +109,9 @@ async def run():
     log("embedded",len(vectors))
     pending=[]
     for i,(_,q,_,_) in enumerate(cases,1):
-        if i%10==0:
-            await asyncio.sleep(max(0,63-(time.monotonic()-start)))
-            start=time.monotonic()
+        if i not in BLOCKED:
+            continue
+        await asyncio.sleep(2)
         payload=search.HybridSearchRequest(query=q,request_id=rid(i),subject=LABEL,limit=5)
         t=time.monotonic()
         v,p,reason=await search._embed_query(ACTOR,payload)
@@ -118,7 +120,7 @@ async def run():
             log("failed",i,reason)
         else:
             pending.append((i,v,elapsed))
-        if i%10==9 or i==len(cases):
+        if i==max(BLOCKED):
             with connect() as db:
                 with db.transaction(force_rollback=True):
                     ids=seed(db,vectors)
