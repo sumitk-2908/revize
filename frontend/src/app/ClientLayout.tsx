@@ -20,6 +20,7 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
       <ErrorBoundary title="Fatal App Error" message="The application shell encountered a critical error. Please reload the page.">
         <AppShell>
           <TopBar />
+          <BannersAndToasts />
           <ShellContent>
             <Sidebar />
             <ContentArea>{children}</ContentArea>
@@ -27,7 +28,6 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
           <MobileNav />
           <AuthModal />
           <UploadModal />
-          <BannersAndToasts />
           <OnboardingModal />
           <ProfileGateModal />
         </AppShell>

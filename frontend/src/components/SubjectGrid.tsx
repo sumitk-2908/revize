@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { ScrollReveal } from "@/components/ui/Motion";
 import { Subject, Branch, subjectMatchesFilter } from "@/app/lib/api/subjects";
-import { ACADEMIC_YEARS, getYearLabel } from "@/app/lib/subject-config";
+import { ACADEMIC_YEARS } from "@/app/lib/subject-config";
 import { resolveSubjectDesign, spanClass } from "@/app/lib/subject-design";
 import SubjectCard from "@/components/subject/SubjectCard";
 import { CardGrid, EmptyState } from "@/components/layout/SharedLayouts";
@@ -55,8 +55,8 @@ export default function SubjectGrid({ subjects, subjectCounts, branches, default
 
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-end gap-3">
-        <label className="w-full min-w-[160px] sm:w-48">
+      <div className="mb-6 grid grid-cols-2 items-end gap-3 sm:flex sm:flex-wrap">
+        <label className="min-w-0 sm:w-48">
           <span className="mb-1.5 block text-xs font-medium text-subtle">Branch</span>
           <select
             aria-label="Filter by branch"
@@ -70,7 +70,7 @@ export default function SubjectGrid({ subjects, subjectCounts, branches, default
             ))}
           </select>
         </label>
-        <label className="w-full min-w-[160px] sm:w-48">
+        <label className="min-w-0 sm:w-48">
           <span className="mb-1.5 block text-xs font-medium text-subtle">Year</span>
           <select
             aria-label="Filter by year"
@@ -103,7 +103,7 @@ export default function SubjectGrid({ subjects, subjectCounts, branches, default
           }
         />
       ) : (
-        <CardGrid cols="5">
+        <CardGrid cols={filteredSubjects.length === 2 ? "2" : filteredSubjects.length === 3 ? "3" : "5"}>
           {filteredSubjects.map((sub, index) => {
             const design = resolveSubjectDesign(sub);
             const count = subjectCounts[sub.name.toUpperCase()] || 0;

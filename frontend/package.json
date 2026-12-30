@@ -10,6 +10,7 @@
     "start": "next start",
     "lint": "eslint",
     "test:e2e": "playwright test",
+    "review:ui": "node tests/visual/review.mjs",
     "test:chat": "playwright test -c playwright.chat.config.ts",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:report": "playwright show-report"
@@ -61,6 +62,7 @@
     "eslint-plugin-tailwindcss": "^4.0.6",
     "prettier": "^3.8.3",
     "prettier-plugin-tailwindcss": "^0.8.0",
+    "sharp": "^0.34.5",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

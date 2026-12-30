@@ -12,6 +12,7 @@ import { useSearchHistory } from "@/app/hooks/useSearchHistory";
 import { useSidebar } from "@/app/context/SidebarContext";
 import { useAuth } from "@/app/context/AuthContext";
 import { requestUploadPrompt } from "@/app/lib/student-prompts";
+import { ALLOWED_TYPES_LABEL } from "@/app/lib/file-types";
 import { searchDocuments } from "@/app/lib/api/documents";
 import {
   getAiStatus,
@@ -227,7 +228,7 @@ export const CommandPalette = ({ open, onOpenChange, isMac }: { open: boolean; o
     {
       id: "quick-upload",
       label: "Upload",
-      description: "Upload notes, PYQs, or syllabus PDFs",
+      description: ALLOWED_TYPES_LABEL,
       section: "Quick Actions",
       icon: <Upload size={16} strokeWidth={1.5} className="text-subtle" aria-hidden="true" />,
       action: () => { closePalette(); requestUploadPrompt(); },

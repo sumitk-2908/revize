@@ -53,7 +53,7 @@ export default function SubjectCard({
   };
 
   const titleClass = [
-    "font-medium leading-snug tracking-[-0.01em]",
+    "min-w-0 break-words font-medium leading-snug tracking-[-0.01em]",
     layout === "spotlight" || isWide ? "text-xl" : "text-base",
     isInverted ? "" : "text-foreground",
   ].join(" ");
@@ -133,7 +133,7 @@ export default function SubjectCard({
 
   const body = (
     <>
-      {layout === "classic" && <div className={`absolute top-0 left-0 h-1 w-full ${theme.fill}`} />}
+      {layout === "classic" && <div aria-hidden className="absolute top-0 left-0 h-px w-full bg-border-strong" />}
 
       {layout === "gradient" && (
         <div

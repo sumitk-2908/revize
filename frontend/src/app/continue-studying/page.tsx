@@ -1,10 +1,11 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useMemo } from "react";
 import { supabase } from "../lib/api/core";
 import { trackDocumentStat, getTrendingDocuments } from "../lib/api/analytics";
 import { getSuggestedNextSteps } from "../lib/api/profile";
 import { ensureDownloadAuth, requestAuthPrompt } from "../lib/auth-prompts";
+import { manageOfflineFile } from "../lib/offline-manager";
 import { recordStudentDownload, requestUploadPrompt, shouldShowContributionPrompt, dismissContributionPrompt } from "../lib/student-prompts";
 import { Clock } from "lucide-react";
 import Link from "next/link";
@@ -15,6 +16,7 @@ import { DocumentWithAnalytics } from "@/app/lib/document-types";
 import { buildDownloadHref } from "@/app/lib/file-types";
 import { useRecentStudyHistory } from "@/app/hooks/useStudyHistory";
 import { useProfilePreferences } from "@/app/hooks/useProfile";
+import { useBookmarks, useToggleBookmarkMutation } from "@/app/hooks/useBookmarks";
 import { useQuery } from '@tanstack/react-query';
 import { User } from "@supabase/supabase-js";
 
@@ -39,6 +41,9 @@ function ContinueStudyingContent() {
 
   const { data: history = [], isLoading: loadingHistory } = useRecentStudyHistory(user?.id);
   const { data: profile = null } = useProfilePreferences(user?.id);
+  const { data: bookmarkedDocs } = useBookmarks(user?.id);
+  const bookmarks = useMemo(() => bookmarkedDocs?.map((d: any) => d.id) || [], [bookmarkedDocs]);
+  const toggleBookmarkMutation = useToggleBookmarkMutation();
   const { data: trending = [] } = useQuery({
     queryKey: ['trendingDocuments'],
     queryFn: getTrendingDocuments,
@@ -158,6 +163,22 @@ function ContinueStudyingContent() {
     };
   }, [user, isAuthLoading, loading, history, profile, trending]);
 
+  const handleToggleBookmark = (doc: DocumentWithAnalytics) => {
+    if (!user?.id) {
+      requestAuthPrompt("bookmark");
+      return;
+    }
+
+    const isBookmarked = bookmarks.includes(doc.id);
+    if (isBookmarked) {
+      if (doc.file_url) manageOfflineFile(doc.file_url, "REMOVE_PDF").catch(console.error);
+    } else {
+      if (doc.file_url) manageOfflineFile(doc.file_url, "CACHE_PDF").catch(console.error);
+    }
+
+    toggleBookmarkMutation.mutate({ userId: user.id, documentId: doc.id, isAdding: !isBookmarked, doc });
+  };
+
   const handleDownload = async (e: React.MouseEvent, doc: any) => {
     e.preventDefault();
     if (!(await ensureDownloadAuth())) return;
@@ -210,7 +231,9 @@ function ContinueStudyingContent() {
             <DocumentCard
               key={`hist-${doc.id}`}
               doc={doc}
+              isBookmarked={bookmarks.includes(doc.id)}
               onDownload={handleDownload}
+              onToggleBookmark={() => handleToggleBookmark(doc)}
               isDownloading={downloadingIds.includes(doc.id)}
               showReadingProgress
             />
@@ -275,9 +298,11 @@ function ContinueStudyingContent() {
                 <DocumentCard
                   key={`sugg-${doc.id}`}
                   doc={doc}
+                  isBookmarked={bookmarks.includes(doc.id)}
                   isSuggestion={true}
                   badgeText={badgeText}
                   onDownload={handleDownload}
+                  onToggleBookmark={() => handleToggleBookmark(doc)}
                   isDownloading={downloadingIds.includes(doc.id)}
                 />
               );

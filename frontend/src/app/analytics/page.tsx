@@ -61,7 +61,7 @@ function PublicAnalyticsContent() {
     ];
 
     return (
-        <main className="animate-fade-up mx-auto w-full max-w-6xl space-y-8 pb-12">
+        <div className="animate-fade-up mx-auto w-full max-w-6xl space-y-8 pb-12">
             <header className="border-b border-border pb-5">
                 <h1 className="font-display text-4xl font-normal tracking-[-0.02em] text-foreground">Analytics</h1>
                 <p className="mt-1 text-base text-muted">Platform-wide public resource usage and current study trends</p>
@@ -103,7 +103,7 @@ function PublicAnalyticsContent() {
                     <p className="border-y border-border py-8 text-center text-sm text-muted">Trending resources will appear here.</p>
                 )}
             </section>
-        </main>
+        </div>
     );
 }
 

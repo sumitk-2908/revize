@@ -15,7 +15,6 @@ interface HomeClientProps {
 
 export default function HomeClient({ initialSubjects, counts, branches }: HomeClientProps) {
   const [authStatus, setAuthStatus] = useState<"loading" | "authenticated" | "unauthenticated">("loading");
-  const [firstName, setFirstName] = useState("");
   const [userFavs, setUserFavs] = useState<string[]>([]);
   const [userBranchId, setUserBranchId] = useState<number | null>(null);
   const [userYear, setUserYear] = useState<number | null>(null);
@@ -34,16 +33,13 @@ export default function HomeClient({ initialSubjects, counts, branches }: HomeCl
 
       const { data: profile } = await supabase
         .from("profiles")
-        .select("favorite_subjects, full_name, branch_id, year_of_study")
+        .select("favorite_subjects, branch_id, year_of_study")
         .eq("id", session.user.id)
         .single();
 
       if (isMounted) {
         if (profile?.favorite_subjects) {
           setUserFavs(profile.favorite_subjects);
-        }
-        if (profile?.full_name) {
-          setFirstName(profile.full_name.split(" ")[0]);
         }
         setUserBranchId(profile?.branch_id ?? null);
         setUserYear(profile?.year_of_study ?? null);
@@ -117,7 +113,7 @@ export default function HomeClient({ initialSubjects, counts, branches }: HomeCl
                 Subjects
               </h1>
               <p className="mt-1 text-base text-muted">
-                {firstName ? `${firstName} · Browse approved materials by subject and module` : "Browse approved materials by subject and module"}
+                Browse approved materials by subject and module
               </p>
             </div>
           </motion.section>

@@ -46,7 +46,7 @@ function LayoutSchematic({ layout, theme }: { layout: CardLayoutKey; theme: Subj
     <span className="relative block h-8 w-11 shrink-0 overflow-hidden rounded-md border border-border bg-background">
       {layout === "classic" && (
         <>
-          <span className={`absolute inset-x-0 top-0 h-1 ${fill}`} />
+          <span className="absolute inset-x-0 top-0 h-px bg-border-strong" />
           <span className={`absolute top-2.5 left-1.5 size-3 rounded-sm ${fill} opacity-40`} />
         </>
       )}

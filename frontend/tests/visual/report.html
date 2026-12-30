@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phase 1 visual review · Revize</title>
+<style>
+*{box-sizing:border-box}body{background:#17181b;color:#edeff3;font:15px system-ui;margin:0;padding:20px}
+header{position:sticky;top:0;background:#17181b;z-index:2;padding-bottom:14px}
+h1{font-size:21px;margin:0 0 12px}nav,section{display:flex;flex-wrap:wrap;gap:12px;align-items:center}
+select{display:block;background:#28292f;color:inherit;padding:7px;border:1px solid #555963;border-radius:6px;font:inherit}
+label{font-size:13px;color:#ccd0d7}a{color:#ff9279}input{accent-color:#ff643e;width:min(420px,90vw)}
+main{display:grid;align-items:start;gap:12px;grid-template-columns:1fr 1fr;max-width:var(--pair);margin:auto}
+img{display:block;width:100%;height:auto}section{margin-top:12px}
+main.overlay{grid-template-columns:1fr;gap:0;max-width:var(--single)}
+.overlay img{grid-area:1/1}.overlay #new{clip-path:inset(0 0 0 var(--cut))}
+[hidden]{display:none}details{padding:10px;color:#ffad95;white-space:pre-line}
+</style>
+<header>
+<h1>Revize · Phase 1 visual review</h1>
+<nav>
+<label>Role<select id="role"></select></label>
+<label>Viewport<select id="width"></select></label>
+<label>Theme<select id="theme"></select></label>
+<label>Screen<select id="name"></select></label>
+<label>Compare<select id="mode"><option>Side by side</option><option>Slider</option><option>Differences</option></select></label>
+</nav>
+<section><a id="before">Before</a><a id="after">After</a><span id="count"></span>
+<input aria-label="Comparison split" type="range" value="50" id="split" hidden></section>
+<details hidden><summary>Checks to review</summary></details>
+</header>
+<main><img id="old" alt="Before"><img id="new" alt="After"><img id="diff" alt="Changed pixels highlighted in red" hidden></main>
+<script>
+const {rows,sites,issues} = /*DATA*/;
+const get = id => document.getElementById(id);
+const main = document.querySelector("main");
+if (issues.length) {
+  const details = document.querySelector("details");
+  details.hidden = false;
+  details.append(issues.join("\n"));
+}
+function render() {
+  let matches = rows;
+  for (const field of ["role","width","theme","name"]) {
+    const menu = get(field);
+    const selected = menu.value;
+    const choices = new Map(matches.map(r => [String(r[field]),field==="width" ? r.width+" × "+r.height : r[field]]));
+    menu.replaceChildren(...Array.from(choices, ([value,label]) => new Option(label,value)));
+    if (choices.has(selected)) menu.value = selected;
+    matches = matches.filter(r => String(r[field]) === menu.value);
+  }
+  const item = matches[0];
+  for (const side of ["before","after"]) get(side).href = sites[side] + item.path;
+  get("count").textContent = item.percent + "% changed · " + rows.length + " comparisons";
+  const mode = get("mode").selectedIndex;
+  main.classList.toggle("overlay",mode !== 0);
+  main.style.setProperty("--pair",(item.width*2+12)+"px");
+  main.style.setProperty("--single",item.width+"px");
+  get("split").hidden = mode !== 1;
+  get("old").hidden = get("new").hidden = mode === 2;
+  get("diff").hidden = mode !== 2;
+  get("old").src = "before/"+item.file;
+  get("new").src = "after/"+item.file;
+  get("diff").src = "diff/"+item.file;
+}
+get("split").oninput = () => main.style.setProperty("--cut",get("split").value+"%");
+document.querySelector("nav").onchange = render;
+get("split").oninput();
+render();
+</script>
+</html>

@@ -13,6 +13,7 @@
 }
 
 :root {
+  color-scheme: light;
   /* Carbon & Vermilion — Light Theme (Crisp Graphite Paper) */
   --background: #f7f7f8;
   --foreground: #111113;
@@ -51,6 +52,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   /* Carbon & Vermilion — Dark Theme (Obsidian Carbon) */
   --background: #0c0c0e;
   --foreground: #f4f4f5;

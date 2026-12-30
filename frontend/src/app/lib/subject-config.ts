@@ -45,9 +45,9 @@ export function normalizeTitle(value: string) {
   });
 }
 
-/** Render subject names in the catalogue's canonical uppercase format. */
+/** Render subject names in the catalogue's canonical title-cased format. */
 export function normalizeSubjectTitle(value: string) {
-  return normalizeTitle(value).toUpperCase();
+  return normalizeTitle(value);
 }
 
 // Academic years a subject can be offered in, and that a student can belong to.

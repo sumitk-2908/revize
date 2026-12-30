@@ -1,7 +1,5 @@
-import { getCachedSubjectBySlug } from "@/app/lib/api/cached-subjects";
-import { normalizeSubjectTitle, normalizeTitle } from "@/app/lib/subject-config";
-import Link from "next/link";
-import { ArrowLeft, FileText } from "lucide-react";
+import { getCachedModules, getCachedSubjectBySlug } from "@/app/lib/api/cached-subjects";
+import { normalizeTitle } from "@/app/lib/subject-config";
 import DocumentInteractiveGrid from "@/components/subject/DocumentInteractiveGrid";
 import FilterSortControls from "@/components/subject/FilterSortControls";
 import ErrorBoundary from "@/components/ui/ErrorBoundary";
@@ -74,8 +72,17 @@ export default async function ModulePage({
   const moduleNumber = parseInt(moduleOrDocumentSlug.replace("module-", "")) || 1;
 
   const dbSubject = await getCachedSubjectBySlug(subjectSlug).catch(() => null);
-
-  const subjectDisplayName = normalizeSubjectTitle(dbSubject?.name || subjectQueryName);
+  const modules = dbSubject?.id
+    ? await getCachedModules(dbSubject.id).catch(() => [])
+    : [];
+  const currentModule = modules.find((mod) => mod.module_number === moduleNumber);
+  const hasDistinctModuleName = Boolean(
+    currentModule?.name &&
+    currentModule.name.trim().toLowerCase() !== `module ${moduleNumber}`
+  );
+  const moduleHeading = hasDistinctModuleName
+    ? normalizeTitle(currentModule!.name)
+    : `Module ${moduleNumber}`;
 
   const { data: documents, total: count } = await getPaginatedDocumentsByModule(
     moduleNumber,
@@ -87,46 +94,37 @@ export default async function ModulePage({
   );
 
   return (
-    <div className="mx-auto max-w-6xl space-y-3 sm:space-y-6">
+    <div className="mx-auto max-w-6xl space-y-2 sm:space-y-5">
       <Breadcrumb />
 
-      <header className="flex flex-col gap-4 border-b border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
-        <div className="min-w-0">
-          <Link
-            href={`/subject/${subjectSlug}`}
-            className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-muted transition-colors hover:text-primary"
-          >
-            <ArrowLeft size={14} /> Back to {subjectDisplayName}
-          </Link>
-          <p className="mb-1 text-xs font-bold uppercase tracking-[0.16em] text-primary">
-            Module {moduleNumber}
-          </p>
-          <h1 className="truncate text-xl font-extrabold tracking-tight sm:text-3xl">
-            {subjectDisplayName} resources
-          </h1>
-        </div>
-        <div className="inline-flex w-fit shrink-0 items-center gap-2 rounded-full border border-border bg-surface px-3 py-2 text-xs font-bold text-muted">
-          <FileText size={15} className="text-primary" aria-hidden="true" />
-          <span>{count || 0} document{count === 1 ? "" : "s"}</span>
-        </div>
+      <header className="border-b border-border pb-3 sm:pb-4">
+        <h1 className="font-display text-2xl font-normal tracking-[-0.02em] text-foreground sm:text-3xl">
+          {moduleHeading}
+        </h1>
+        <p className="mt-1 font-mono text-xs text-subtle tabular-nums">
+          {hasDistinctModuleName ? `Module ${moduleNumber} · ` : ""}
+          {count || 0} document{count === 1 ? "" : "s"}
+        </p>
       </header>
 
       <ErrorBoundary
         title="Document grid could not load"
         message="The module resources hit an unexpected problem. You can retry this grid or keep browsing other sections."
       >
-        <FilterSortControls />
-        <DocumentInteractiveGrid
-          initialDocuments={documents || []}
-          subjectSlug={subjectSlug}
-          paginationConfig={{
-            queryKey: ["module-docs", moduleNumber.toString(), categoryStr, sortStr, subjectQueryName],
-            moduleId: moduleNumber,
-            category: categoryStr,
-            sortBy: sortStr,
-            subjectName: subjectQueryName
-          }}
-        />
+        <div>
+          <FilterSortControls />
+          <DocumentInteractiveGrid
+            initialDocuments={documents || []}
+            subjectSlug={subjectSlug}
+            paginationConfig={{
+              queryKey: ["module-docs", moduleNumber.toString(), categoryStr, sortStr, subjectQueryName],
+              moduleId: moduleNumber,
+              category: categoryStr,
+              sortBy: sortStr,
+              subjectName: subjectQueryName
+            }}
+          />
+        </div>
       </ErrorBoundary>
     </div>
   );

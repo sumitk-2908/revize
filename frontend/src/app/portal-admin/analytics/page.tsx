@@ -40,7 +40,7 @@ function AdminAnalyticsContent() {
   }, []);
 
   return (
-    <main className="animate-fade-up mx-auto w-full max-w-6xl space-y-6 pb-12">
+    <div className="animate-fade-up mx-auto w-full max-w-6xl space-y-6 pb-12">
       <div className="flex items-center justify-between">
         <Link href="/subject/admin/inbox" className="motion-hover inline-flex items-center gap-2 text-xs font-semibold text-muted hover:text-primary">
           <ArrowLeft size={14} /> Back to Inbox
@@ -70,7 +70,7 @@ function AdminAnalyticsContent() {
         </div>
       )}
       <AiUsagePanel />
-    </main>
+    </div>
   );
 }
 

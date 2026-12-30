@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import Image from "next/image";
+import Link from "next/link";
 import {
   Search, Moon, Sun, PanelLeft, PanelLeftClose,
   Bell, CheckCheck, Plus
@@ -38,6 +40,49 @@ const SearchTrigger = forwardRef<HTMLButtonElement, { onOpen: () => void; isMac:
   )
 );
 SearchTrigger.displayName = "SearchTrigger";
+
+const headerMark = (
+  <Image
+    src="/mascot/revize-header-mark.svg"
+    width={36}
+    height={36}
+    alt=""
+    loading="eager"
+    className="size-full object-contain transition-opacity duration-150 group-hover:opacity-15"
+  />
+);
+
+const headerWordmark = (
+  <span
+    aria-hidden="true"
+    className="inline-flex items-baseline text-3xl leading-none font-semibold tracking-tight whitespace-nowrap text-[var(--brand-wordmark)] md:text-[22px]"
+  >
+    Rev
+    <svg
+      width="10"
+      height="26"
+      viewBox="0 0 10 26"
+      className="mx-px inline-block shrink-0 translate-y-0.75"
+    >
+      <path
+        d="M1.4 1.6 Q1.4 0.8 2.2 0.8 H7.8 Q8.6 0.8 8.6 1.6 V24.2 L5 20.1 L1.4 24.2 Z"
+        fill="var(--brand-ribbon)"
+      />
+      <circle cx="5" cy="4.6" r="1.3" fill="var(--brand-ribbon-cut)" />
+      <line
+        x1="2.8"
+        y1="8.2"
+        x2="7.2"
+        y2="8.2"
+        stroke="var(--brand-ribbon-cut)"
+        strokeWidth="1"
+        strokeOpacity="0.48"
+        strokeLinecap="round"
+      />
+    </svg>
+    ze
+  </span>
+);
 
 export const TopBar = () => {
   const { sidebarCollapsed, setSidebarCollapsed } = useSidebar();
@@ -81,54 +126,26 @@ export const TopBar = () => {
       <div className="mx-auto flex min-h-14 w-full max-w-[1440px] items-center gap-2 px-3 py-2 md:min-h-[60px] md:gap-4 md:px-6 md:py-0">
 
         <div className="flex shrink-0 items-center">
+          <Link href="/" aria-label="Revize home" className="flex items-center gap-2.5 rounded-lg p-0.5 lg:hidden">
+            <span className="flex size-9 shrink-0 overflow-hidden rounded-lg border border-border">{headerMark}</span>
+            <span className="hidden w-28 sm:block md:w-30">{headerWordmark}</span>
+          </Link>
           <button
             type="button"
             aria-label={sidebarCollapsed ? "Open sidebar" : "Close sidebar"}
             title={sidebarCollapsed ? "Open sidebar" : "Close sidebar"}
             onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-            className="group flex items-center gap-2.5 rounded-lg p-0.5 text-left"
+            className="group hidden items-center gap-2.5 rounded-lg p-0.5 text-left lg:flex"
           >
             <span className="relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border">
-              <img
-                src="/mascot/revize-header-mark.svg"
-                alt=""
-                aria-hidden="true"
-                className="size-full object-contain transition-opacity duration-150 group-hover:opacity-15"
-              />
+              {headerMark}
               <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-surface-hover text-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100">
                 {sidebarCollapsed ? <PanelLeft size={18} strokeWidth={1.5} /> : <PanelLeftClose size={18} strokeWidth={1.5} />}
               </span>
             </span>
-            <span className="relative hidden h-9 w-[112px] leading-none sm:block md:w-[120px]">
-              <span
-                className="absolute top-1/2 inline-flex -translate-y-1/2 items-baseline text-3xl leading-none font-semibold tracking-tight whitespace-nowrap text-[var(--brand-wordmark)] transition-opacity duration-150 group-hover:opacity-0 md:text-[22px]"
-              >
-                <span aria-hidden="true">Rev</span>
-                <svg
-                  aria-hidden="true"
-                  width="10"
-                  height="26"
-                  viewBox="0 0 10 26"
-                  className="mx-px inline-block shrink-0 translate-y-0.75"
-                >
-                  <path
-                    d="M1.4 1.6 Q1.4 0.8 2.2 0.8 H7.8 Q8.6 0.8 8.6 1.6 V24.2 L5 20.1 L1.4 24.2 Z"
-                    fill="var(--brand-ribbon)"
-                  />
-                  <circle cx="5" cy="4.6" r="1.3" fill="var(--brand-ribbon-cut)" />
-                  <line
-                    x1="2.8"
-                    y1="8.2"
-                    x2="7.2"
-                    y2="8.2"
-                    stroke="var(--brand-ribbon-cut)"
-                    strokeWidth="1"
-                    strokeOpacity="0.48"
-                    strokeLinecap="round"
-                  />
-                </svg>
-                <span aria-hidden="true">ze</span>
-                <span className="sr-only">Revize</span>
+            <span className="relative h-9 w-30 leading-none">
+              <span className="absolute top-1/2 -translate-y-1/2 transition-opacity duration-150 group-hover:opacity-0">
+                {headerWordmark}
               </span>
               <span className="absolute top-1/2 -translate-y-1/2 whitespace-nowrap text-sm font-medium text-muted opacity-0 transition-opacity duration-150 group-hover:opacity-100">
                 {sidebarCollapsed ? "Open sidebar" : "Close sidebar"}

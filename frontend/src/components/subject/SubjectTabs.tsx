@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import Link from "next/link";
 import { Layers, FileText, ArrowDownUp } from "lucide-react";
 import { searchDocuments } from "@/app/lib/api/documents";
@@ -10,6 +10,8 @@ import DocumentInteractiveGrid from "./DocumentInteractiveGrid";
 import ErrorBoundary from "@/components/ui/ErrorBoundary";
 import { ScrollReveal } from "@/components/ui/Motion";
 import type { DocumentRecord } from "@/app/lib/document-types";
+
+const SUBJECT_TABS = ["dashboard", "notes", "pyq", "tutorial_sheet", "syllabus"] as const;
 
 export default function SubjectTabs({
   subjectDetails,
@@ -22,10 +24,53 @@ export default function SubjectTabs({
   moduleCounts: Record<number, number>;
   subjectSlug: string;
 }) {
-  const [activeTab, setActiveTab] = useState<"dashboard" | "notes" | "pyq" | "tutorial_sheet" | "syllabus">("dashboard");
+  const [activeTab, setActiveTab] = useState<(typeof SUBJECT_TABS)[number]>("dashboard");
   const [sortBy, setSortBy] = useState<"created_at" | "upvotes" | "download_count">("created_at");
   const [documents, setDocuments] = useState<DocumentRecord[]>([]);
   const [loading, setLoading] = useState(false);
+  const scrollerRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [showRightFade, setShowRightFade] = useState(false);
+
+  const updateScrollFade = useCallback(() => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    setShowRightFade(el.scrollWidth - el.clientWidth - el.scrollLeft > 2);
+  }, []);
+
+  useEffect(() => {
+    updateScrollFade();
+    const el = scrollerRef.current;
+    if (!el) return;
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateScrollFade) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", updateScrollFade);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", updateScrollFade);
+    };
+  }, [updateScrollFade]);
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex = index;
+    if (e.key === "ArrowRight") {
+      e.preventDefault();
+      nextIndex = (index + 1) % SUBJECT_TABS.length;
+    } else if (e.key === "ArrowLeft") {
+      e.preventDefault();
+      nextIndex = (index - 1 + SUBJECT_TABS.length) % SUBJECT_TABS.length;
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      nextIndex = 0;
+    } else if (e.key === "End") {
+      e.preventDefault();
+      nextIndex = SUBJECT_TABS.length - 1;
+    }
+    if (nextIndex !== index) {
+      setActiveTab(SUBJECT_TABS[nextIndex]);
+      tabRefs.current[nextIndex]?.focus();
+    }
+  };
 
   // Non-module subjects have no module grid, so their dashboard lists every
   // resource in the subject instead.
@@ -55,15 +100,27 @@ export default function SubjectTabs({
 
   return (
     <>
-      <div className="flex flex-col justify-between gap-4 border-b border-border pb-1 sm:flex-row sm:items-center">
-        <div className="relative min-w-0 flex-1 after:pointer-events-none after:absolute after:top-0 after:right-0 after:h-full after:w-8 after:bg-gradient-to-l after:from-surface after:to-transparent after:content-['']">
-          <div className="scrollbar-none flex gap-1 overflow-x-auto pr-8">
-            {(["dashboard", "notes", "pyq", "tutorial_sheet", "syllabus"] as const).map((tab) => (
+      <div className="flex flex-col justify-between gap-3 border-b border-border pb-1 sm:flex-row sm:items-center sm:gap-4">
+        <div className="relative min-w-0 flex-1">
+          <div
+            ref={scrollerRef}
+            onScroll={updateScrollFade}
+            role="tablist"
+            aria-label="Subject resource categories"
+            className="scrollbar-none flex gap-1 overflow-x-auto"
+          >
+            {SUBJECT_TABS.map((tab, index) => (
               <button
                 key={tab}
+                ref={(el) => { tabRefs.current[index] = el; }}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab}
+                tabIndex={activeTab === tab ? 0 : -1}
                 onClick={() => setActiveTab(tab)}
-                className={`whitespace-nowrap border-b-2 px-4 py-2 text-xs font-bold transition-colors ${activeTab === tab
-                  ? "border-primary text-primary"
+                onKeyDown={(e) => handleTabKeyDown(e, index)}
+                className={`motion-hover whitespace-nowrap border-b-2 px-2.5 py-2 text-xs font-medium sm:px-4 ${activeTab === tab
+                  ? "border-primary text-foreground"
                   : "border-transparent text-muted hover:text-foreground"
                   }`}
               >
@@ -71,21 +128,27 @@ export default function SubjectTabs({
               </button>
             ))}
           </div>
+          {showRightFade && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-background to-transparent"
+            />
+          )}
         </div>
         {!showModuleGrid && (
-          <div className="flex items-center gap-2 shrink-0 self-start sm:self-auto pb-1 sm:pb-0">
-            <label htmlFor="subject-sort" className="text-xs font-bold text-muted flex items-center gap-1.5">
-              <ArrowDownUp size={14} /> Sort by
+          <div className="flex shrink-0 items-center gap-2 self-start pb-1 sm:self-auto sm:pb-0">
+            <label htmlFor="subject-sort" className="flex items-center gap-1.5 text-xs font-medium text-muted">
+              <ArrowDownUp size={14} strokeWidth={1.5} aria-hidden="true" /> Sort by
             </label>
             <select
               id="subject-sort"
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as any)}
-              className="motion-focus appearance-none rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-medium text-foreground outline-none focus:border-primary pr-8 bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20width%3D%2224%22%20height%3D%2224%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%2F%3E%3C%2Fsvg%3E')] bg-[length:1em] bg-no-repeat bg-[right_0.5rem_center]"
+              onChange={(e) => setSortBy(e.target.value as "created_at" | "upvotes" | "download_count")}
+              className="motion-focus appearance-none rounded-lg border border-border bg-surface px-3 py-1.5 pr-8 text-xs font-medium text-foreground outline-none focus:border-primary bg-[url('data:image/svg+xml;charset=US-ASCII,%3Csvg%20width%3D%2224%22%20height%3D%2224%22%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20fill%3D%22none%22%20stroke%3D%22currentColor%22%20stroke-width%3D%222%22%20stroke-linecap%3D%22round%22%20stroke-linejoin%3D%22round%22%3E%3Cpolyline%20points%3D%226%209%2012%2015%2018%209%22%2F%3E%3C%2Fsvg%3E')] bg-[length:1em] bg-no-repeat bg-[right_0.5rem_center]"
             >
               <option value="created_at">Newest</option>
-              <option value="upvotes">Most Upvoted</option>
-              <option value="download_count">Most Downloaded</option>
+              <option value="upvotes">Most upvoted</option>
+              <option value="download_count">Most downloaded</option>
             </select>
           </div>
         )}

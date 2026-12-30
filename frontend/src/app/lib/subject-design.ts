@@ -290,7 +290,7 @@ export type CardPatternKey = "none" | "dots" | "grid" | "rays";
 export type CardSpanKey = "normal" | "wide";
 
 export const CARD_LAYOUTS: { key: CardLayoutKey; label: string; hint: string }[] = [
-  { key: "classic", label: "Classic", hint: "Accent bar with a tinted icon tile" },
+  { key: "classic", label: "Classic", hint: "Quiet hairline with a tinted icon tile" },
   { key: "gradient", label: "Gradient", hint: "Colour-washed header band" },
   { key: "spotlight", label: "Spotlight", hint: "Oversized watermark icon" },
   { key: "minimal", label: "Minimal", hint: "Quiet, icon beside the title" },
