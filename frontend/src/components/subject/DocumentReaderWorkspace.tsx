@@ -10,6 +10,7 @@ import {
     PanelRightOpen,
     X,
 } from "lucide-react";
+import { useSidebar } from "@/app/context/SidebarContext";
 import { supabase } from "@/app/lib/api/core";
 import PDFViewerWrapper from "@/components/pdf/PDFViewerWrapper";
 import { CommentSection } from "@/components/comments/CommentSection";
@@ -52,6 +53,13 @@ export default function DocumentReaderWorkspace({
         getDesktopSnapshot,
         getDesktopServerSnapshot,
     );
+    const { setReaderCollapsed } = useSidebar();
+    useEffect(() => {
+        if (!isDesktop || !getDesktopSnapshot()) return;
+        setReaderCollapsed(true);
+        return () => setReaderCollapsed(null);
+    }, [documentMeta.id, isDesktop, setReaderCollapsed]);
+
     const [activeTab, setActiveTab] = useState<ReaderTab>("study");
     const [isPaneCollapsed, setIsPaneCollapsed] = useState(false);
     const sheetTrigger = useRef<HTMLButtonElement>(null);
@@ -93,7 +101,7 @@ export default function DocumentReaderWorkspace({
                 {isDesktop && (
                     <>
                         <aside
-                            aria-label="Study tools and discussion"
+                            aria-label="Study AI and discussion"
                             hidden={isPaneCollapsed}
                             className={isPaneCollapsed
                                 ? "hidden"
@@ -111,7 +119,7 @@ export default function DocumentReaderWorkspace({
                                     >
                                         <Tabs.Trigger value="study" className={PANE_TRIGGER}>
                                             <BookOpen size={13} strokeWidth={1.5} aria-hidden="true" />
-                                            <span>Study tools</span>
+                                            <span>Study AI</span>
                                         </Tabs.Trigger>
                                         <Tabs.Trigger value="discussion" className={PANE_TRIGGER}>
                                             <MessageSquare size={13} strokeWidth={1.5} aria-hidden="true" />
@@ -139,7 +147,7 @@ export default function DocumentReaderWorkspace({
                                     value="study"
                                     forceMount
                                     hidden={activeTab !== "study"}
-                                    className="custom-scrollbar min-h-0 flex-1 overflow-y-auto p-4 focus-visible:outline-none data-[state=inactive]:hidden"
+                                    className="min-h-0 flex-1 overflow-hidden focus-visible:outline-none data-[state=inactive]:hidden"
                                 >
                                     <AiStudyTools
                                         key={documentMeta.id}
@@ -181,8 +189,8 @@ export default function DocumentReaderWorkspace({
                                 <span className="h-px w-5 bg-border" aria-hidden="true" />
                                 <button
                                     type="button"
-                                    aria-label="Open Study tools"
-                                    title="Study tools"
+                                    aria-label="Open Study AI"
+                                    title="Study AI"
                                     onClick={() => openDesktopTab("study")}
                                     className="motion-hover inline-flex size-8 items-center justify-center rounded-lg text-muted outline-none hover:bg-surface-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary"
                                 >
@@ -261,7 +269,7 @@ export default function DocumentReaderWorkspace({
                                     event.preventDefault();
                                     sheetTrigger.current?.focus({ preventScroll: true });
                                 }}
-                                className="motion-sidebar-sheet fixed inset-x-0 bottom-0 z-[61] flex max-h-[85dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-border bg-surface shadow-2xl lg:hidden"
+                                className="motion-sidebar-sheet fixed inset-x-0 bottom-0 z-[61] flex h-[85dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-border bg-surface shadow-2xl lg:hidden"
                             >
                                 <div className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2.5">
                                     <Dialog.Title className="sr-only">
@@ -304,16 +312,14 @@ export default function DocumentReaderWorkspace({
                                 </div>
 
                                 <div className="custom-scrollbar pb-safe min-h-0 flex-1 overflow-y-auto">
-                                    {mobileSheet === "study" && (
-                                        <div className="p-4">
-                                            <AiStudyTools
-                                                key={documentMeta.id}
-                                                documentId={documentMeta.id}
-                                                summary={summary}
-                                                embedded
-                                            />
-                                        </div>
-                                    )}
+                                    <div hidden={mobileSheet !== "study"} className="h-full">
+                                        <AiStudyTools
+                                            key={documentMeta.id}
+                                            documentId={documentMeta.id}
+                                            summary={summary}
+                                            embedded
+                                        />
+                                    </div>
                                     {mobileSheet === "discussion" && (
                                         <CommentSection
                                             documentId={documentMeta.id}

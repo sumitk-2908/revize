@@ -772,44 +772,6 @@ body {
   }
 }
 
-/* Keep the PDF reading-progress handle within its slim track in Chromium,
-   Safari, and Firefox instead of using the browser's oversized default thumb. */
-#pdf-progress-range {
-  appearance: none;
-  -webkit-appearance: none;
-  background: transparent;
-  cursor: pointer;
-}
-
-#pdf-progress-range::-webkit-slider-runnable-track {
-  height: 2px;
-  background: transparent;
-}
-
-#pdf-progress-range::-webkit-slider-thumb {
-  width: 6px;
-  height: 6px;
-  margin-top: -2px;
-  appearance: none;
-  -webkit-appearance: none;
-  border: 0;
-  border-radius: 9999px;
-  background: var(--ribbon);
-}
-
-#pdf-progress-range::-moz-range-track {
-  height: 2px;
-  background: transparent;
-}
-
-#pdf-progress-range::-moz-range-thumb {
-  width: 6px;
-  height: 6px;
-  border: 0;
-  border-radius: 9999px;
-  background: var(--ribbon);
-}
-
 @media (prefers-reduced-motion: reduce) {
 
   *,

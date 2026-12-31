@@ -10,27 +10,27 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/v1/ai/quota", route => route.fulfill({ json: { remaining: 4, limit: 5 } }));
   await page.route("**/chat/sessions", route => route.fulfill({ json: { items: [], next_cursor: null } }));
   await page.goto("/");
-  await expect(page.getByRole("tab", { name: "Ask" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("button", { name: "Ask", exact: true })).toBeVisible();
 });
 
 test("guest opens Ask directly and can reach protected tabs by keyboard", async ({ page }) => {
-  await expect(page.getByText(/Sign in to ask questions/)).toBeVisible();
-  await page.getByRole("tab", { name: "Ask" }).press("ArrowLeft");
+  await expect(page.getByText(/Sign in to use Study AI/)).toBeVisible();
+  await page.getByText("Flashcards · Quiz").press("Enter");
+  await page.getByRole("tab", { name: /Quiz/ }).click();
   await expect(page.getByText("Sign in to use the quiz")).toBeVisible();
   await expect(page.getByRole("textbox")).toHaveCount(0);
 });
 
-test("published summary remains in HTML and hidden chat makes no private requests", async ({ page }) => {
+test("published summary remains in HTML and guest makes no private requests", async ({ page }) => {
   let reads = 0;
   page.on("request", request => {
     if (/\/ai\/(quota|documents\/7\/chat\/sessions)/.test(request.url())) reads++;
   });
   const response = await page.goto("/?summary=1");
   expect(await response?.text()).toContain("Published overview");
-  await page.getByText("Alice").click();
-  await expect(page.getByText("Ask about this document", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Ask", exact: true })).toBeVisible();
   expect(reads).toBe(0);
-  await page.getByText("Ask about this document", { exact: true }).click();
+  await page.getByText("Alice").click();
   await expect(page.getByRole("textbox")).toBeVisible();
   await page.getByRole("button", { name: "Data retention and privacy details" }).click();
   await expect(page.getByText(/Sarvam AI processes your question/)).toBeVisible();
@@ -65,7 +65,7 @@ test("no automatic generation, linked evidence, deletion and account isolation",
   await page.getByRole("button", { name: "Saved chat history" }).click();
   await expect(page.getByText("No saved chats yet.")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("tab")).toHaveCount(1);
+  await expect(page.getByRole("tab")).toHaveCount(0);
   expect(calls).toBe(0);
   await page.getByLabel("Question", { exact: true }).fill("Explain this");
   await page.getByRole("button", { name: "Send" }).click();
@@ -92,14 +92,14 @@ test("Stop and retry require another explicit send, then handle quota rejection"
     await route.fulfill({ status: 429, json: {} });
   });
   await page.getByText("Alice").click();
-  await expect(page.getByRole("tab")).toHaveCount(1);
+  await expect(page.getByRole("tab")).toHaveCount(0);
   await page.getByRole("textbox").fill("Explain");
-  await page.getByText("Send", { exact: true }).click();
+  await page.getByRole("button", { name: "Send" }).click();
   await expect.poll(() => calls).toBe(1);
   await page.getByText("Stop", { exact: true }).click();
   await page.getByText("Retry", { exact: true }).click();
   await expect(page.getByRole("textbox")).toHaveValue("Explain");
   expect(calls).toBe(1);
-  await page.getByText("Send", { exact: true }).click();
+  await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText(/question limit has been reached/)).toBeVisible();
 });

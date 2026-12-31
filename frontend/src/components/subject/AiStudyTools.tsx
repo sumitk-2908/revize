@@ -1,17 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, Brain, FileText, GraduationCap, LockKeyhole, MessageCircle } from "lucide-react";
+import { BookOpen, Brain, FileText, LockKeyhole } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/app/context/AuthContext";
 import { requestAuthPrompt } from "@/app/lib/auth-prompts";
 import { getAiStatus, type AiStatus } from "@/app/lib/api/ai-assistant";
-import {
-    fetchStudySets,
-    studySetsKey,
-    useStudySetAvailability,
-    type StudyKind,
-} from "@/app/hooks/useDocumentStudySets";
+import { fetchStudySets, studySetsKey, useStudySetAvailability, type StudyKind } from "@/app/hooks/useDocumentStudySets";
 import { useStudyProgress } from "@/app/hooks/useStudyProgress";
 import { answersFor, ratingsFor } from "@/app/lib/api/study-progress";
 import type { DocumentAiContent } from "@/app/lib/document-types";
@@ -21,20 +16,10 @@ import SummaryTab from "./study/SummaryTab";
 import FlashcardsTab from "./study/FlashcardsTab";
 import QuizTab from "./study/QuizTab";
 import DocumentAiChat from "./ai/DocumentAiChat";
-import AiTutorLab from "./ai/AiTutorLab";
+
 import { parseFlashcards, parseQuiz, payloadOf, type SummaryContent } from "./study/payload";
 
-/**
- * The document page's study workspace for published materials, chat and Tutor Lab.
- *
- * The shell is rendered from the first paint and held behind `hidden` rather than
- * mounted on reveal, so the server-rendered summary text is in the HTML and stays
- * indexable. Click-to-reveal markup that is already in the document is ordinary
- * progressive disclosure, the same as an accordion.
- */
-
 type Kind = "summary" | StudyKind;
-type WorkspaceTab = Kind | "ask" | "tutor";
 
 const KIND_META: Record<Kind, { label: string; icon: typeof FileText }> = {
     summary: { label: "Summary", icon: FileText },
@@ -42,12 +27,7 @@ const KIND_META: Record<Kind, { label: string; icon: typeof FileText }> = {
     quiz: { label: "Quiz", icon: Brain },
 };
 
-const STAGES = [
-    "Reading the document...",
-    "Pulling out the main ideas...",
-    "Building your cards...",
-    "Writing your questions...",
-];
+const STAGES = ["Reading the document...", "Pulling out the main ideas...", "Building your cards...", "Writing your questions..."];
 
 const STAGE_MS = 620;
 
@@ -59,9 +39,7 @@ function SignInPanel({ label }: { label: string }) {
                 <LockKeyhole size={20} aria-hidden="true" />
             </div>
             <p className="mt-4 text-base font-bold text-foreground">Sign in to use the {label}</p>
-            <p className="mt-1 text-base text-muted">
-                Answer keys are kept for signed-in students.
-            </p>
+            <p className="mt-1 text-base text-muted">Answer keys are kept for signed-in students.</p>
             <button
                 type="button"
                 onClick={() => requestAuthPrompt("studySets")}
@@ -97,21 +75,20 @@ export default function AiStudyTools({
     const [stage, setStage] = useState<string | null>(null);
     const [sets, setSets] = useState<DocumentAiContent[]>([]);
     const [error, setError] = useState<string | null>(null);
-    const [tab, setTab] = useState<WorkspaceTab | null>(null);
-    const [{ chat: chatEnabled, tutor: tutorEnabled, grading: gradingEnabled, sarvam_tasks: sarvamTasks = [] }, setStatus] = useState<AiStatus>({
-        chat: false, tutor: false, grading: false,
-    });
-    const [assistantOpened, setAssistantOpened] = useState(false);
+    const [tab, setTab] = useState<Kind | null>(null);
+    const [status, setStatus] = useState<AiStatus>();
 
     const progress = useStudyProgress(documentId, signedIn && revealed);
 
     useEffect(() => {
         const controller = new AbortController();
-        void getAiStatus(controller.signal).then((status) => {
-            if (!controller.signal.aborted) setStatus(status);
-        }).catch(() => {
-            // Published study tools are available when the assistant API is offline.
-        });
+        void getAiStatus(controller.signal)
+            .then((status) => {
+                if (!controller.signal.aborted) setStatus(status);
+            })
+            .catch(() => {
+                if (!controller.signal.aborted) setStatus({ chat: false, tutor: false, grading: false });
+            });
         return () => controller.abort();
     }, []);
 
@@ -127,8 +104,7 @@ export default function AiStudyTools({
     }, []);
 
     const runStages = () => {
-        const reduced =
-            typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        const reduced = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
         // Someone who asked for less motion gets the result as soon as it lands
         // instead of waiting out the staging.
@@ -172,10 +148,10 @@ export default function AiStudyTools({
             const [rows] = await Promise.all([
                 signedIn
                     ? queryClient.fetchQuery({
-                        queryKey: studySetsKey(documentId),
-                        queryFn: () => fetchStudySets(documentId),
-                        staleTime: 5 * 60 * 1000,
-                    })
+                          queryKey: studySetsKey(documentId),
+                          queryFn: () => fetchStudySets(documentId),
+                          staleTime: 5 * 60 * 1000,
+                      })
                     : Promise.resolve(null),
                 runStages(),
             ]);
@@ -198,23 +174,6 @@ export default function AiStudyTools({
     if (!signedIn || availability.data?.flashcards) curatedKinds.push("flashcards");
     if (!signedIn || availability.data?.quiz) curatedKinds.push("quiz");
 
-    const assistantTab = chatEnabled ? "ask" : tutorEnabled ? "tutor" : null;
-    if (curatedKinds.length === 0 && !assistantTab && !probing) return null;
-
-    // With no public summary, signed-out students go straight to an assistant and can
-    // still reach the sign-in prompts for the protected study sets.
-    const openAssistantDirectly = assistantTab !== null && !probing
-        && (curatedKinds.length === 0 || (!signedIn && !summary));
-    const fallbackTab = openAssistantDirectly ? assistantTab : curatedKinds[0] ?? assistantTab ?? "ask";
-    const availableTab = tab === "ask" ? chatEnabled : tab === "tutor" ? tutorEnabled : tab && curatedKinds.includes(tab);
-    const activeTab = availableTab && tab ? tab : fallbackTab;
-    const shellVisible = revealed || assistantOpened || openAssistantDirectly;
-
-    const openAssistant = (tab: "ask" | "tutor") => {
-        setTab(tab);
-        setAssistantOpened(true);
-    };
-
     const tabs: StudyTabDef[] = curatedKinds.map((kind) => {
         const { label, icon } = KIND_META[kind];
 
@@ -224,7 +183,11 @@ export default function AiStudyTools({
                 label,
                 icon,
                 meta: summary ? `${summary.keyPoints.length}` : undefined,
-                content: summary ? <div hidden={!revealed}><SummaryTab summary={summary} /></div> : null,
+                content: summary ? (
+                    <div hidden={!revealed}>
+                        <SummaryTab summary={summary} />
+                    </div>
+                ) : null,
             };
         }
 
@@ -271,122 +234,51 @@ export default function AiStudyTools({
         };
     });
 
-    if (chatEnabled) {
-        tabs.push({
-            value: "ask",
-            label: "Ask",
-            icon: MessageCircle,
-            content: shellVisible && activeTab === "ask" ? (
-                <DocumentAiChat
-                    provider={sarvamTasks.includes("rag_chat") ? "Sarvam AI" : "Groq"}
-                    documentId={documentId}
-                    onSignIn={() => {
-                        openAssistant("ask");
-                        requestAuthPrompt("documentChat");
-                    }}
-                />
-            ) : null,
-        });
-    }
-
-    if (tutorEnabled) {
-        tabs.push({
-            value: "tutor",
-            label: "Tutor Lab",
-            icon: GraduationCap,
-            content: shellVisible && activeTab === "tutor" ? (
-                <AiTutorLab
-                    sarvamTasks={sarvamTasks}
-                    documentId={documentId}
-                    grading={gradingEnabled}
-                    onSignIn={() => {
-                        openAssistant("tutor");
-                        requestAuthPrompt("documentTutor");
-                    }}
-                />
-            ) : null,
-        });
-    }
-
-    const showGenerate = !revealed && curatedKinds.length > 0
-        && (!shellVisible || (activeTab !== "ask" && activeTab !== "tutor" && (signedIn || activeTab === "summary")));
+    // Keep the published summary in the server HTML even before AI status resolves.
+    const materials =
+        tabs.length > 0 ? (
+            <details
+                className="rounded-xl border border-border p-3 text-sm"
+                onToggle={(event) => {
+                    if (event.currentTarget.open && !revealed) void handleGenerate();
+                }}
+            >
+                <summary className="cursor-pointer font-medium">{tabs.map(({ label }) => label).join(" · ")}</summary>
+                {generating && (
+                    <div role="status" className="flex items-center gap-2 py-2">
+                        <InlineSpinner label="Loading" />
+                        {stage}
+                    </div>
+                )}
+                {error && (
+                    <button className="text-destructive" onClick={handleGenerate}>
+                        {error} Retry
+                    </button>
+                )}
+                <div hidden={!revealed} className="mt-3">
+                    <StudyPanelShell
+                        tabs={tabs}
+                        value={tab && curatedKinds.includes(tab) ? tab : tabs[0].value}
+                        onValueChange={(next) => setTab(next as Kind)}
+                    />
+                </div>
+            </details>
+        ) : null;
 
     return (
         <section
-            className={embedded ? "w-full min-w-0" : "w-full rounded-xl border border-border bg-surface p-5 sm:p-6"}
-            aria-labelledby={embedded ? undefined : "ai-study-tools-heading"}
-            aria-label={embedded ? "Study tools" : undefined}
+            aria-label="Study AI"
+            className={embedded ? "h-full min-w-0" : "h-[85dvh] min-w-0 rounded-xl border border-border bg-surface"}
         >
-            <div className="min-w-0">
-                {!embedded && (
-                    <h2 id="ai-study-tools-heading" className="text-xl font-medium text-foreground">
-                        Study tools
-                    </h2>
-                )}
-                <p className={`${embedded ? "text-sm" : "mt-1 text-base"} text-muted`}>
-                    {activeTab === "ask" && shellVisible
-                        ? "Ask questions and inspect the passages behind each answer."
-                        : activeTab === "tutor" && shellVisible
-                            ? "Explore concepts and practice with questions from this document."
-                        : revealed
-                            ? "Curated from this document and reviewed before publishing."
-                            : "Open a reviewed summary, flashcards, or practice quiz for this file."}
-                </p>
-            </div>
-
-            {(showGenerate || (!shellVisible && (assistantTab || probing))) && (
-                <>
-                    <div className={`${embedded ? "mt-3" : "mt-5"} flex flex-wrap gap-2`} aria-live="polite">
-                        {generating ? (
-                            <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-hover px-3 py-2 text-xs font-medium text-foreground">
-                                <InlineSpinner label="Generating study tools" size={14} />
-                                <span>{stage ?? STAGES[0]}</span>
-                            </div>
-                        ) : showGenerate ? (
-                            <button
-                                type="button"
-                                onClick={handleGenerate}
-                                className="motion-hover motion-active flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-xs font-medium text-primary-foreground hover:opacity-90 sm:text-sm"
-                            >
-                                Open study tools
-                            </button>
-                        ) : null}
-                        {chatEnabled && !shellVisible && (
-                            <button
-                                type="button"
-                                onClick={() => openAssistant("ask")}
-                                className="motion-hover motion-active flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-surface-hover sm:text-sm"
-                            >
-                                <MessageCircle size={14} strokeWidth={1.5} aria-hidden="true" /> Ask about this document
-                            </button>
-                        )}
-                        {tutorEnabled && !shellVisible && (
-                            <button
-                                type="button"
-                                onClick={() => openAssistant("tutor")}
-                                className="motion-hover motion-active flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-surface-hover sm:text-sm"
-                            >
-                                <GraduationCap size={14} strokeWidth={1.5} aria-hidden="true" /> Open Tutor Lab
-                            </button>
-                        )}
-                        {probing && <SkeletonBlock className="h-9 w-40" />}
-                    </div>
-
-                    {error && <p className="mt-3 text-sm font-medium text-destructive">{error}</p>}
-                </>
-            )}
-
-            {/*
-              Present from the first paint and merely hidden, so the
-              server-rendered summary text is in the HTML and stays indexable.
-            */}
-            {tabs.length > 0 && (
-                <div hidden={!shellVisible} className={embedded ? "mt-3" : "mt-5"}>
-                    <StudyPanelShell
-                        tabs={tabs}
-                        value={activeTab}
-                        onValueChange={(next) => setTab(next as WorkspaceTab)}
-                    />
+            {status?.chat || status?.tutor ? (
+                <DocumentAiChat documentId={documentId} status={status}>
+                    {materials}
+                </DocumentAiChat>
+            ) : (
+                <div className="h-full overflow-y-auto p-3">
+                    {materials}
+                    {(!status || probing) && <SkeletonBlock className="mt-3 h-20" />}
+                    {status && !probing && !materials && <p className="text-sm text-muted">Study AI is unavailable for this file.</p>}
                 </div>
             )}
         </section>

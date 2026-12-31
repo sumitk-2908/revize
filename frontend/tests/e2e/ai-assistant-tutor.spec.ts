@@ -20,12 +20,13 @@ test.beforeEach(async ({ page }) => {
   await page.route("https://test.supabase.invalid/**", route => route.fulfill({
     json: route.request().url().includes("document_ai_content") ? [] : { full_name: "Test" },
   }));
+  await page.route("**/api/v1/ai/quota", route => route.fulfill({ json: { remaining: 4, limit: 5 } }));
   await page.route("**/api/v1/ai/status", route => route.fulfill({
     json: { chat: false, tutor: true, grading: true, sarvam_tasks: ["tutor_explain"] },
   }));
 });
 
-test("guest can open Tutor Lab and only an explicit signed-in submit requests an explanation", async ({ page }) => {
+test("guest can open Study AI and only an explicit signed-in submit requests an explanation", async ({ page }) => {
   let requests = 0;
   await page.route("**/tutor/explain", async route => {
     requests++;
@@ -37,22 +38,22 @@ test("guest can open Tutor Lab and only an explicit signed-in submit requests an
     await route.fulfill({ json: explanation });
   });
   await page.goto("/");
-  await expect(page.getByText("Sign in to use Tutor Lab.")).toBeVisible();
+  await expect(page.getByText("Sign in to use Study AI.")).toBeVisible();
   await expect(page.getByRole("textbox")).toHaveCount(0);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.getByRole("button", { name: "Alice" }).click();
-  await expect(page.getByRole("tab", { name: "Tutor Lab" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("tab")).toHaveCount(0);
   await page.getByLabel("Concept or excerpt").fill("Mean");
-  await page.getByRole("button", { name: "Tutor Lab privacy and retention details" }).click();
-  await expect(page.getByText(/Sarvam AI processes the document title/)).toBeVisible();
+  await page.getByRole("button", { name: "Data retention and privacy details" }).click();
+  await expect(page.getByText(/Sarvam AI processes your question/)).toBeVisible();
   await page.keyboard.press("Escape");
   await page.getByLabel("Explanation level").selectOption("exam_prep");
   expect(requests).toBe(0);
-  await page.getByRole("button", { name: "Explain concept" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText("Illustrative example")).toBeVisible();
   await page.getByText("Source 1 · Page 4").click();
   await expect(page.getByText(evidence.sources[0].excerpt)).toBeVisible();
-  await expect(page.getByText("4 left", { exact: true })).toBeVisible();
+  await expect(page.getByText("4/5 left", { exact: true })).toBeVisible();
   const fitsViewport = await page.evaluate(() => document.documentElement.scrollWidth === window.innerWidth);
   expect(fitsViewport).toBe(true);
 });
@@ -108,17 +109,19 @@ test("practice hides solutions and grading requests the original prompt by index
     } });
   });
   await page.goto("/");
-  await expect(page.getByText("Sign in to use Tutor Lab.")).toBeVisible();
+  await expect(page.getByText("Sign in to use Study AI.")).toBeVisible();
   await page.getByRole("button", { name: "Alice" }).click();
-  await page.getByRole("tab", { name: "Practice", exact: true }).click();
-  await expect(page.getByLabel("Multiple-choice questions")).toHaveValue("3");
-  await expect(page.getByLabel("Short-answer questions")).toHaveValue("2");
+  await page.getByRole("button", { name: "Practice", exact: true }).first().click();
+  await page.getByRole("button", { name: "Practice · 3 Qs" }).click();
+  await page.getByLabel("Whole document").check();
+  await expect(page.getByLabel("Multiple-choice questions")).toHaveValue("2");
+  await expect(page.getByLabel("Short-answer questions")).toHaveValue("1");
   await page.getByLabel("Multiple-choice questions").selectOption("0");
   await page.getByLabel("Short-answer questions").selectOption("0");
-  await expect(page.getByRole("button", { name: "Generate practice" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
   await page.getByLabel("Multiple-choice questions").selectOption("1");
   await page.getByLabel("Short-answer questions").selectOption("1");
-  await page.getByRole("button", { name: "Generate practice" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText("What is the mean of 2 and 4?")).toBeVisible();
   await expect(page.getByText("Add the values and divide by two.")).toHaveCount(0);
   await expect(page.getByText("Divide the sum by the number of values.")).toHaveCount(0);
@@ -126,22 +129,25 @@ test("practice hides solutions and grading requests the original prompt by index
   await expect(page.getByText("Correct answer: 3")).toBeVisible();
   await page.getByRole("button", { name: "Reveal sample answer" }).click();
   await expect(page.getByText("Divide the sum by the number of values.")).toBeVisible();
-  await page.getByRole("button", { name: "Write an answer" }).click();
-  await expect(page.getByLabel("Question source")).toHaveValue("0");
+  await page.getByRole("button", { name: "Grade my answer" }).click();
+  await expect(page.getByLabel("Your answer")).toBeFocused();
   await page.getByLabel("Your answer").fill("Add the values and divide by the number of values.");
   expect(gradeRequests).toBe(0);
-  await page.getByRole("button", { name: "Grade answer" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByRole("heading", { name: "Practice feedback" })).toBeVisible();
   await expect(page.getByText("10/10 · correct")).toBeVisible();
   await expect(page.getByText("Both steps are present.")).toBeVisible();
-  await page.getByRole("button", { name: "Grade answer" }).click();
+  await page.getByRole("button", { name: "Grade my answer" }).click();
+  await page.getByLabel("Your answer").fill("Add the values and divide by the number of values.");
+  await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText(/This practice set is no longer available for grading/)).toBeVisible();
-  await page.getByLabel("Question source").selectOption("");
+  await page.getByRole("button", { name: "Custom question" }).click();
+  await page.getByText("Optional rubric").click();
   await page.getByRole("textbox", { name: "Custom question" }).fill("Define the mean.");
   await page.getByLabel("Rubric points").fill("Sum the values.\nDivide by the count.");
   await page.getByLabel("Your answer").fill("Add the values and divide by the number of values.");
-  await page.getByRole("button", { name: "Grade answer" }).click();
-  await expect(page.getByRole("heading", { name: "Practice feedback" })).toBeVisible();
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(page.getByRole("heading", { name: "Practice feedback" })).toHaveCount(2);
 });
 
 test("stops pending requests, clears another account's input, and handles insufficient evidence", async ({ page }) => {
@@ -152,23 +158,47 @@ test("stops pending requests, clears another account's input, and handles insuff
     await route.fulfill({ status: 422, json: { detail: { code: "no_evidence" } } });
   });
   await page.goto("/");
-  await expect(page.getByText("Sign in to use Tutor Lab.")).toBeVisible();
+  await expect(page.getByText("Sign in to use Study AI.")).toBeVisible();
   await page.getByRole("button", { name: "Alice" }).click();
   const concept = page.getByLabel("Concept or excerpt");
   await concept.fill("Private excerpt");
-  await page.getByRole("button", { name: "Explain concept" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
   await expect.poll(() => requests).toBe(1);
   await page.getByRole("button", { name: "Stop" }).click();
   await expect(page.getByText("Request stopped.")).toBeVisible();
   await expect(concept).toHaveValue("Private excerpt");
   expect(requests).toBe(1);
-  await page.getByRole("button", { name: "Explain concept" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
   await expect.poll(() => requests).toBe(2);
   await page.getByRole("button", { name: "Bob" }).click();
   await expect(concept).toHaveValue("");
   await concept.fill("Unrelated topic");
-  await page.getByRole("button", { name: "Explain concept" }).click();
+  await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText(/aren’t enough matching passages/)).toBeVisible();
   await expect(page.getByRole("heading", { name: "Explanation", exact: true })).toHaveCount(0);
   expect(requests).toBe(3);
+});
+
+test("all four modes share a composer and thread", async ({ page }) => {
+  await page.route("**/api/v1/ai/status", route => route.fulfill({
+    json: { chat: true, tutor: true, grading: true, sarvam_tasks: ["rag_chat", "tutor_explain"] },
+  }));
+  await page.route("**/chat/sessions", route => route.fulfill({ json: { items: [], next_cursor: null } }));
+  await page.route("**/tutor/explain", route => route.fulfill({ json: explanation }));
+  await page.goto("/");
+  await page.getByText("Alice").click();
+  const starters = page.locator('[aria-label="Start with this document"]');
+  await expect(starters.getByRole("button")).toHaveCount(4);
+  await starters.getByRole("button", { name: "Explain" }).click();
+  await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+  await page.getByLabel("Concept or excerpt").fill("Mean");
+  await page.getByRole("button", { name: "Send" }).click();
+  await page.getByRole("button", { name: "Practice this" }).click();
+  await expect(page.getByLabel("Topic", { exact: true })).toHaveValue("Mean");
+  await page.getByRole("button", { name: "Remove mode" }).click();
+  await expect(page.getByLabel("Question", { exact: true })).toHaveValue("Mean");
+  await expect(page.getByText("Illustrative example")).toBeVisible();
+  await expect(page.getByText(/Sarvam AI processes excerpts/)).toHaveCount(1);
+  await page.getByRole("button", {name: "New chat"}).click();
+  await expect(starters).toBeVisible();
 });

@@ -2,9 +2,21 @@
 
 import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
-import { History, Plus, RefreshCw, Trash2 } from "lucide-react";
+import {
+    History,
+    Plus,
+    RefreshCw,
+    Trash2,
+    MessageCircle,
+    Lightbulb,
+    ListChecks,
+    ClipboardCheck,
+    X,
+    ChevronDown,
+    ArrowUp,
+} from "lucide-react";
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import {
     AiAssistantError,
     deleteChatSession,
@@ -13,12 +25,54 @@ import {
     listChatSessions,
     streamChat,
     type ChatMessage,
+    type AiStatus,
 } from "@/app/lib/api/ai-assistant";
 import { InfoDisclosure } from "./InfoDisclosure";
 import { useAiAccount, type AiAccount } from "./useAiAccount";
 
-const BUTTON = "motion-hover motion-active inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-foreground outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50";
-const PRIMARY_BUTTON = "motion-hover motion-active inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50";
+import { requestAuthPrompt } from "@/app/lib/auth-prompts";
+import { defaults, errorMessage, rubricPoints, runTutor, TutorCard, type Mode, type TutorOptions, type TutorReply } from "./AiTutorLab";
+
+const modes = {
+    ask: {
+        title: "Ask",
+        icon: MessageCircle,
+        hint: "Find a passage",
+        label: "Question",
+        placeholder: "Ask about this document…",
+        limit: 2000,
+    },
+    explain: {
+        title: "Explain",
+        icon: Lightbulb,
+        hint: "Unpack a concept",
+        label: "Concept or excerpt",
+        placeholder: "Which concept or passage?",
+        limit: 2000,
+    },
+    practice: {
+        title: "Practice",
+        icon: ListChecks,
+        hint: "Quiz me on this file",
+        label: "Topic",
+        placeholder: "Choose a topic from this file…",
+        limit: 256,
+    },
+    grade: {
+        title: "Grade",
+        icon: ClipboardCheck,
+        hint: "Check my answer",
+        label: "Your answer",
+        placeholder: "Write your answer…",
+        limit: 3000,
+    },
+};
+type Props = { documentId: number; status: AiStatus; children: ReactNode };
+type Turn = { id: string; after: string | undefined; input: string; reply: TutorReply };
+const BUTTON =
+    "motion-hover motion-active inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-foreground outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50";
+const PRIMARY_BUTTON =
+    "motion-hover motion-active inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50";
 
 type RequestSlot = "sessions" | "messages" | "quota" | "stream" | "delete";
 type Sessions = Awaited<ReturnType<typeof listChatSessions>>;
@@ -35,7 +89,8 @@ function questionError(code: string, status?: number) {
     if (code === "budget") return "The question and passages are too long to fit together. Try a shorter question.";
     if (status === 429 || code === "rate_limited") return "The question limit has been reached. Check the quota and try again later.";
     if (code === "unsaved") return "The answer could not be saved. Refresh the chat to check its status.";
-    if (code === "stream_interrupted") return "The connection ended before the answer finished. Refresh the chat to check whether it was saved.";
+    if (code === "stream_interrupted")
+        return "The connection ended before the answer finished. Refresh the chat to check whether it was saved.";
     return "The answer could not be completed. Try again in a moment.";
 }
 
@@ -86,24 +141,48 @@ function Answer({ message }: { message: ChatMessage }) {
             {[
                 { label: "Cited passages", sources: cited },
                 { label: "Other retrieved passages", sources: candidates },
-            ].map(({ label, sources }) => sources.length > 0 && (
-                <div key={label} className="mt-3 space-y-1 text-sm">
-                    <p className="font-semibold">{label}</p>
-                    {sources.map((source) => (
-                        <details key={source.n} id={`${anchor}-source-${source.n}`} className="rounded-md border border-border px-2 py-1">
-                            <summary className="cursor-pointer font-medium">
-                                Source {source.n}{source.page === null ? "" : ` · Page ${source.page}`}
-                            </summary>
-                            <blockquote className="mt-2 break-words whitespace-pre-wrap text-muted">{source.excerpt}</blockquote>
-                        </details>
-                    ))}
-                </div>
-            ))}
+            ].map(
+                ({ label, sources }) =>
+                    sources.length > 0 && (
+                        <div key={label} className="mt-3 space-y-1 text-sm">
+                            <p className="font-semibold">{label}</p>
+                            {sources.map((source) => (
+                                <details
+                                    key={source.n}
+                                    id={`${anchor}-source-${source.n}`}
+                                    className="rounded-md border border-border px-2 py-1"
+                                >
+                                    <summary className="cursor-pointer font-medium">
+                                        Source {source.n}
+                                        {source.page === null ? "" : ` · Page ${source.page}`}
+                                    </summary>
+                                    <blockquote className="mt-2 break-words whitespace-pre-wrap text-muted">
+                                        {source.excerpt}
+                                    </blockquote>
+                                </details>
+                            ))}
+                        </div>
+                    ),
+            )}
         </>
     );
 }
 
-function ChatWorkspace({ provider, documentId, account }: { provider: string; documentId: number; account: AiAccount }) {
+function ChatWorkspace({ status, documentId, account, children }: Props & { account: AiAccount | null | undefined }) {
+    const available: Mode[] = [];
+    if (status.chat) available.push("ask");
+    if (status.tutor) available.push("explain", "practice");
+    if (status.tutor && status.grading) available.push("grade");
+    const [mode, setMode] = useState<Mode>(available[0]);
+    const [options, setOptions] = useState<TutorOptions>(defaults);
+    const [turns, setTurns] = useState<Turn[]>([]);
+    const [settings, setSettings] = useState(false);
+    const [wholeFile, setWholeFile] = useState(false);
+    const [expired, setExpired] = useState(false);
+    const thread = useRef<HTMLDivElement>(null);
+    const followStream = useRef(true);
+    const provider = status.sarvam_tasks?.includes(mode === "ask" ? "rag_chat" : "tutor_" + mode) ? "Sarvam AI" : "Groq";
+    const signIn = () => requestAuthPrompt(mode === "ask" ? "documentChat" : "documentTutor");
     const [sessions, setSessions] = useState<Sessions>();
     const [quota, setQuota] = useState<Quota | null>();
     const [sessionId, setSessionId] = useState<string | null>(null);
@@ -117,49 +196,86 @@ function ChatWorkspace({ provider, documentId, account }: { provider: string; do
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
     const controllers = useRef<Partial<Record<RequestSlot, AbortController>>>({});
     const questionRef = useRef<HTMLTextAreaElement>(null);
-    const questionId = useId();
+    useEffect(() => {
+        const field = questionRef.current;
+        if (!field) return;
+        field.style.height = "auto";
+        field.style.height = field.scrollHeight + "px";
+    }, [draft, mode, account]);
+
+    const choose = (next: Mode, value = draft, override: Partial<TutorOptions> = {}) => {
+        if (streaming || deleting) return;
+        setMode(next);
+        setDraft(value);
+        setSettings(false);
+        setWholeFile(false);
+        setOptions({ ...options, item: undefined, ...override });
+        setNotice("");
+        setRetry(null);
+        requestAnimationFrame(() => questionRef.current?.focus());
+    };
+    const resetComposer = () => {
+        setTurns([]);
+        setMode(available[0]);
+        setOptions(defaults);
+        setWholeFile(false);
+        setSettings(false);
+        setDraft("");
+    };
     const disclosureId = useId();
 
-    const start = useCallback((slot: RequestSlot) => {
-        controllers.current[slot]?.abort();
-        const controller = new AbortController();
-        controllers.current[slot] = controller;
-        return AbortSignal.any([account.controller.signal, controller.signal]);
-    }, [account]);
+    const start = useCallback(
+        (slot: RequestSlot) => {
+            controllers.current[slot]?.abort();
+            const controller = new AbortController();
+            controllers.current[slot] = controller;
+            return account ? AbortSignal.any([account.controller.signal, controller.signal]) : AbortSignal.abort();
+        },
+        [account],
+    );
 
-    const readSessions = useCallback((cursor: string | null = null) => {
-        const signal = start("sessions");
-        return listChatSessions(documentId, cursor, signal).then((page) => {
-            if (signal.aborted) return;
-            setSessions((previous) => ({
-                items: [...(cursor ? previous?.items ?? [] : []), ...page.items].filter(
-                    (session, index, all) => all.findIndex(({ id }) => id === session.id) === index,
-                ),
-                next_cursor: page.next_cursor,
-            }));
-        }).catch(() => {
-            if (!signal.aborted) {
-                setSessions((previous) => previous ?? { items: [], next_cursor: null });
-                setNotice("Saved chats could not be loaded.");
-            }
-        });
-    }, [documentId, start]);
+    const readSessions = useCallback(
+        (cursor: string | null = null) => {
+            if (!status.chat) return;
+            const signal = start("sessions");
+            return listChatSessions(documentId, cursor, signal)
+                .then((page) => {
+                    if (signal.aborted) return;
+                    setSessions((previous) => ({
+                        items: [...(cursor ? (previous?.items ?? []) : []), ...page.items].filter(
+                            (session, index, all) => all.findIndex(({ id }) => id === session.id) === index,
+                        ),
+                        next_cursor: page.next_cursor,
+                    }));
+                })
+                .catch(() => {
+                    if (!signal.aborted) {
+                        setSessions((previous) => previous ?? { items: [], next_cursor: null });
+                        setNotice("Saved chats could not be loaded.");
+                    }
+                });
+        },
+        [documentId, start, status.chat],
+    );
 
     const readQuota = useCallback(() => {
         const signal = start("quota");
-        return getAiQuota(signal).then((next) => {
-            if (!signal.aborted) setQuota(next);
-        }).catch(() => {
-            if (!signal.aborted) setQuota(null);
-        });
+        return getAiQuota(signal)
+            .then((next) => {
+                if (!signal.aborted) setQuota(next);
+            })
+            .catch(() => {
+                if (!signal.aborted) setQuota(null);
+            });
     }, [start]);
 
     useEffect(() => {
+        if (!account) return;
         const activeControllers = controllers.current;
         void readSessions();
         void readQuota();
         return () => Object.values(activeControllers).forEach((controller) => controller.abort());
-    }, [readQuota, readSessions]);
+    }, [account, readQuota, readSessions]);
 
     const readMessages = async (id: string, cursor: string | null = null) => {
         const signal = start("messages");
@@ -185,7 +301,7 @@ function ChatWorkspace({ provider, documentId, account }: { provider: string; do
         setReadingHistory(false);
         setSessionId(id);
         setMessages({ items: [], next_cursor: null });
-        setDraft("");
+        resetComposer();
         setNotice("");
         setRetry(null);
         if (id) void readMessages(id);
@@ -204,13 +320,16 @@ function ChatWorkspace({ provider, documentId, account }: { provider: string; do
         try {
             await deleteChatSession(sessionId, signal);
             if (signal.aborted) return;
-            setSessions((previous) => previous && {
-                ...previous,
-                items: previous.items.filter(({ id }) => id !== sessionId),
-            });
+            setSessions(
+                (previous) =>
+                    previous && {
+                        ...previous,
+                        items: previous.items.filter(({ id }) => id !== sessionId),
+                    },
+            );
             setSessionId(null);
             setMessages({ items: [], next_cursor: null });
-            setDraft("");
+            resetComposer();
             setRetry(null);
             setNotice("Chat deleted.");
             void readSessions();
@@ -226,11 +345,53 @@ function ChatWorkspace({ provider, documentId, account }: { provider: string; do
     };
 
     const pending = messages.items.some(({ role, state }) => role === "assistant" && state === "pending");
-    const canSend = !!draft.trim() && !streaming && !pending && !readingHistory && !deleting && quota?.remaining !== 0;
+    const points = rubricPoints(options.rubric);
+    const invalidRubric = points.length > 8 || points.some((point) => point.length > 300);
+    const validMode =
+        mode === "grade"
+            ? options.item || (options.question.trim() && !invalidRubric)
+            : mode !== "practice" || options.mcq_count + options.short_answer_count > 0;
+    const canSend =
+        validMode &&
+        (draft.trim() || (mode === "practice" && wholeFile)) &&
+        draft.length <= modes[mode].limit &&
+        !streaming &&
+        !pending &&
+        !readingHistory &&
+        !deleting &&
+        quota?.remaining !== 0;
 
     const send = async (event: FormEvent<HTMLFormElement>) => {
         event.preventDefault();
-        if (!canSend || account.controller.signal.aborted) return;
+        if (!canSend || !account || account.controller.signal.aborted) return;
+        followStream.current = true;
+        if (mode !== "ask") {
+            const signal = start("stream");
+            setStreaming(true);
+            setNotice("");
+            setSettings(false);
+            const input = draft.trim();
+            try {
+                const reply = await runTutor(mode, options, input, documentId, account.id, signal);
+                if (signal.aborted) return;
+                setTurns((previous) => [...previous, { id: crypto.randomUUID(), input, reply, after: messages.items.at(-1)?.id }]);
+                setQuota((previous) => previous && { ...previous, remaining: reply.result.remaining });
+                setDraft("");
+                setWholeFile(false);
+                setOptions(defaults);
+                setMode(available[0]);
+            } catch (error) {
+                if (signal.aborted) return;
+                setExpired(error instanceof AiAssistantError && error.status === 401);
+                setNotice(errorMessage(error, !!options.item));
+            } finally {
+                if (!signal.aborted) {
+                    setStreaming(false);
+                    void readQuota();
+                }
+            }
+            return;
+        }
         const requestId = crypto.randomUUID();
         const question = draft.trim();
         const signal = start("stream");
@@ -249,9 +410,9 @@ function ChatWorkspace({ provider, documentId, account }: { provider: string; do
         const patchAnswer = (patch: Partial<ChatMessage> | ((message: ChatMessage) => Partial<ChatMessage>)) => {
             setMessages((previous) => ({
                 ...previous,
-                items: previous.items.map((item) => item.id === assistantId
-                    ? { ...item, ...(typeof patch === "function" ? patch(item) : patch) }
-                    : item),
+                items: previous.items.map((item) =>
+                    item.id === assistantId ? { ...item, ...(typeof patch === "function" ? patch(item) : patch) } : item,
+                ),
             }));
         };
         const fail = (message: string, stopped = false) => {
@@ -262,43 +423,50 @@ function ChatWorkspace({ provider, documentId, account }: { provider: string; do
 
         setMessages((previous) => ({
             ...previous,
-            items: [...previous.items, { ...optimistic, id: requestId, role: "user", content: question, state: "completed" }, optimistic],
+            items: [
+                ...previous.items,
+                { ...optimistic, id: requestId, role: "user", content: question, state: "completed" },
+                optimistic,
+            ],
         }));
         setDraft("");
         setRetry(null);
         setNotice("");
         setStreaming(true);
         try {
-            await streamChat(documentId, { request_id: requestId, message: question, session_id: sessionId ?? undefined }, (frame) => {
-                if (signal.aborted) return;
-                switch (frame.type) {
-                    case "sources":
-                        setSessionId(frame.session_id);
-                        patchAnswer({ turn_id: frame.turn_id, sources: frame.sources });
-                        break;
-                    case "token":
-                        patchAnswer((message) => ({ content: message.content + frame.text }));
-                        break;
-                    case "done":
-                        patchAnswer({
-                            id: frame.message_id,
-                            state: "completed",
-                            cited: frame.cited,
-                            unsupported: frame.unsupported,
-                        });
-                        setQuota((previous) => previous && { ...previous, remaining: frame.remaining });
-                        setNotice("Answer ready.");
-                        break;
-                    case "error":
-                        fail(questionError(frame.code));
-                        break;
-                }
-            }, signal);
+            await streamChat(
+                documentId,
+                { request_id: requestId, message: question, session_id: sessionId ?? undefined },
+                (frame) => {
+                    if (signal.aborted) return;
+                    switch (frame.type) {
+                        case "sources":
+                            setSessionId(frame.session_id);
+                            patchAnswer({ turn_id: frame.turn_id, sources: frame.sources });
+                            break;
+                        case "token":
+                            patchAnswer((message) => ({ content: message.content + frame.text }));
+                            break;
+                        case "done":
+                            patchAnswer({
+                                id: frame.message_id,
+                                state: "completed",
+                                cited: frame.cited,
+                                unsupported: frame.unsupported,
+                            });
+                            setQuota((previous) => previous && { ...previous, remaining: frame.remaining });
+                            setNotice("Answer ready.");
+                            break;
+                        case "error":
+                            fail(questionError(frame.code));
+                            break;
+                    }
+                },
+                signal,
+            );
         } catch (error) {
             if (!signal.aborted) {
-                fail(error instanceof AiAssistantError
-                    ? questionError(error.code, error.status)
-                    : questionError("stream_interrupted"));
+                fail(error instanceof AiAssistantError ? questionError(error.code, error.status) : questionError("stream_interrupted"));
             }
         } finally {
             if (!signal.aborted && controllers.current.stream === streamController) {
@@ -312,11 +480,16 @@ function ChatWorkspace({ provider, documentId, account }: { provider: string; do
     const stop = () => {
         controllers.current.stream?.abort();
         setStreaming(false);
+        if (mode !== "ask") {
+            setNotice("Request stopped.");
+            void readQuota();
+            return;
+        }
         setMessages((previous) => ({
             ...previous,
-            items: previous.items.map((message) => message.role === "assistant" && message.state === "pending"
-                ? { ...message, state: "interrupted" }
-                : message),
+            items: previous.items.map((message) =>
+                message.role === "assistant" && message.state === "pending" ? { ...message, state: "interrupted" } : message,
+            ),
         }));
         const question = messages.items.findLast(({ role }) => role === "user");
         setRetry(question?.content ?? null);
@@ -325,31 +498,55 @@ function ChatWorkspace({ provider, documentId, account }: { provider: string; do
         void readQuota();
     };
 
+    // Tutor results are temporary. Anchor them to the preceding Ask message so history pagination preserves order.
+    const byAnchor = new Map<string | undefined, Turn[]>();
+    const ids = new Set(messages.items.map((message) => message.id));
+    for (const turn of turns) {
+        const key = turn.after && ids.has(turn.after) ? turn.after : undefined;
+        byAnchor.set(key, [...(byAnchor.get(key) ?? []), turn]);
+    }
+    const renderTurns = (anchor?: string) =>
+        byAnchor.get(anchor)?.map(({ id, input, reply }) => (
+            <li key={id} className="space-y-2 text-sm">
+                <p className="ml-6 rounded-xl bg-surface-hover p-3 whitespace-pre-wrap break-words">
+                    {input || "Practice the whole document"}
+                </p>
+                <TutorCard
+                    reply={reply}
+                    onGrade={status.grading && !streaming ? (item) => choose("grade", "", { item }) : undefined}
+                    onFollowUp={(next) => choose(next, input, { level: "eli5" })}
+                />
+            </li>
+        ));
+
+    useEffect(() => {
+        const list = thread.current;
+        if (!list || readingHistory) return;
+        if (streaming || notice) {
+            if (followStream.current) list.scrollTop = list.scrollHeight;
+        } else if (turns.length) {
+            const last = list.querySelector('[aria-label="Conversation"] > li:last-child');
+            if (last) list.scrollTop += last.getBoundingClientRect().top - list.getBoundingClientRect().top;
+        }
+    }, [streaming, notice, turns, readingHistory, messages.items]);
+
     const savedCount = sessions?.items.length ?? 0;
 
     return (
-        <div className="min-w-0 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2.5">
-                <p className="font-mono text-xs text-subtle tabular-nums">
-                    {quota
-                        ? `${quota.remaining}/${quota.limit} left`
-                        : quota === null ? "Quota unavailable" : "Checking quota…"}
-                    {quota?.remaining === 0 && ` · Resets ${new Date(quota.reset_at).toLocaleString()}`}
-                </p>
-                <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex h-full min-w-0 flex-col text-foreground">
+            <div className="flex shrink-0 items-center gap-1.5 px-3 py-2">
+                {status.chat && (
                     <DropdownMenu.Root modal={false}>
                         <DropdownMenu.Trigger asChild>
                             <button
                                 type="button"
                                 aria-label={savedCount > 0 ? `Saved chat history, ${savedCount} chats` : "Saved chat history"}
                                 className={BUTTON}
-                                disabled={deleting}
+                                disabled={!account || deleting}
                             >
                                 <History size={13} strokeWidth={1.5} aria-hidden="true" />
                                 <span>History</span>
-                                {savedCount > 0 && (
-                                    <span className="font-mono text-xs text-subtle tabular-nums">{savedCount}</span>
-                                )}
+                                {savedCount > 0 && <span className="font-mono text-xs text-subtle tabular-nums">{savedCount}</span>}
                             </button>
                         </DropdownMenu.Trigger>
                         <DropdownMenu.Portal>
@@ -376,9 +573,7 @@ function ChatWorkspace({ provider, documentId, account }: { provider: string; do
                                 </div>
                                 <div className="custom-scrollbar max-h-60 overflow-y-auto py-1">
                                     {savedCount === 0 ? (
-                                        <p className="px-2.5 py-4 text-center text-xs text-muted">
-                                            No saved chats yet.
-                                        </p>
+                                        <p className="px-2.5 py-4 text-center text-xs text-muted">No saved chats yet.</p>
                                     ) : (
                                         sessions?.items.map((session) => (
                                             <DropdownMenu.Item
@@ -410,110 +605,310 @@ function ChatWorkspace({ provider, documentId, account }: { provider: string; do
                             </DropdownMenu.Content>
                         </DropdownMenu.Portal>
                     </DropdownMenu.Root>
+                )}
 
-                    <button type="button" className={BUTTON} onClick={() => openChat(null)} disabled={streaming || deleting}>
-                        <Plus size={13} strokeWidth={1.5} aria-hidden="true" />
-                        <span>New chat</span>
+                <button type="button" className={BUTTON} onClick={() => openChat(null)} disabled={streaming || deleting}>
+                    <Plus size={13} strokeWidth={1.5} aria-hidden="true" />
+                    <span>New chat</span>
+                </button>
+
+                {sessionId && (
+                    <>
+                        <button
+                            type="button"
+                            aria-label="Refresh chat"
+                            title="Refresh chat"
+                            className={`${BUTTON} w-8 px-0`}
+                            disabled={streaming || deleting || readingHistory}
+                            onClick={() => {
+                                setNotice("");
+                                void readMessages(sessionId);
+                                void readQuota();
+                            }}
+                        >
+                            <RefreshCw size={13} strokeWidth={1.5} aria-hidden="true" />
+                        </button>
+                        <button
+                            type="button"
+                            aria-label="Delete chat"
+                            title="Delete chat"
+                            className={`${BUTTON} w-8 px-0 text-destructive hover:bg-destructive/10`}
+                            disabled={deleting}
+                            onClick={() => setDeleteDialogOpen(true)}
+                        >
+                            <Trash2 size={13} strokeWidth={1.5} aria-hidden="true" />
+                        </button>
+                    </>
+                )}
+            </div>
+            <div
+                ref={thread}
+                onScroll={(event) => {
+                    const list = event.currentTarget;
+                    followStream.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
+                }}
+                className="custom-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto px-3 pb-3"
+            >
+                {children}
+                {!turns.length && !messages.items.length && !readingHistory && (
+                    <div className="grid grid-cols-2 gap-2" role="group" aria-label="Start with this document">
+                        {available.map((key) => {
+                            const { title, icon: Icon, hint } = modes[key];
+                            return (
+                                <button
+                                    key={key}
+                                    type="button"
+                                    disabled={streaming}
+                                    aria-label={title}
+                                    onClick={() => choose(key)}
+                                    className="motion-hover rounded-xl border border-border p-3 text-left hover:border-primary hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary"
+                                >
+                                    <Icon size={17} className="mb-3 text-primary" />
+                                    <span className="block text-sm font-semibold">{title}</span>
+                                    <span className="text-xs text-muted">{hint}</span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                )}
+                {messages.next_cursor && sessionId && (
+                    <button
+                        type="button"
+                        className={BUTTON}
+                        disabled={streaming || deleting || readingHistory}
+                        onClick={() => void readMessages(sessionId, messages.next_cursor)}
+                    >
+                        Older messages
                     </button>
-
-                    {sessionId && (
+                )}
+                <ol aria-label="Conversation" aria-busy={streaming || readingHistory} className="space-y-3">
+                    {renderTurns()}
+                    {messages.items.map((message) => (
+                        <Fragment key={message.id}>
+                            <li
+                                key={message.id}
+                                className="rounded-xl border border-border/60 bg-surface-hover p-3 text-sm text-foreground"
+                            >
+                                <p className="mb-1 text-xs font-medium text-subtle">{message.role === "user" ? "You" : "Assistant"}</p>
+                                {message.role === "user" ? (
+                                    <p className="break-words whitespace-pre-wrap">{message.content}</p>
+                                ) : (
+                                    <Answer message={message} />
+                                )}
+                            </li>
+                            {renderTurns(message.id)}
+                        </Fragment>
+                    ))}
+                </ol>
+                {(streaming || readingHistory || notice) && (
+                    <p role="status" className="text-xs font-medium text-muted">
+                        {streaming ? "Generating an answer…" : readingHistory ? "Loading chat…" : notice}
+                    </p>
+                )}
+            </div>
+            {!account || expired ? (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
+                    {account === undefined ? (
+                        "Checking sign-in…"
+                    ) : (
                         <>
-                            <button
-                                type="button"
-                                aria-label="Refresh chat"
-                                title="Refresh chat"
-                                className={`${BUTTON} w-8 px-0`}
-                                disabled={streaming || deleting || readingHistory}
-                                onClick={() => {
-                                    setNotice("");
-                                    void readMessages(sessionId);
-                                    void readQuota();
-                                }}
-                            >
-                                <RefreshCw size={13} strokeWidth={1.5} aria-hidden="true" />
-                            </button>
-                            <button
-                                type="button"
-                                aria-label="Delete chat"
-                                title="Delete chat"
-                                className={`${BUTTON} w-8 px-0 text-destructive hover:bg-destructive/10`}
-                                disabled={deleting}
-                                onClick={() => setDeleteDialogOpen(true)}
-                            >
-                                <Trash2 size={13} strokeWidth={1.5} aria-hidden="true" />
+                            <span>Sign in to use Study AI.</span>
+                            <button type="button" className={PRIMARY_BUTTON} onClick={signIn}>
+                                Sign in
                             </button>
                         </>
                     )}
                 </div>
-            </div>
-
-            {messages.next_cursor && sessionId && (
-                <button type="button" className={BUTTON} disabled={streaming || deleting || readingHistory} onClick={() => void readMessages(sessionId, messages.next_cursor)}>
-                    Older messages
-                </button>
-            )}
-            <ol aria-label="Conversation" aria-busy={streaming || readingHistory} className="space-y-3">
-                {messages.items.map((message) => (
-                    <li key={message.id} className="rounded-xl border border-border/60 bg-surface-hover p-3 text-sm text-foreground">
-                        <p className="mb-1 text-xs font-medium text-subtle">{message.role === "user" ? "You" : "Assistant"}</p>
-                        {message.role === "user"
-                            ? <p className="break-words whitespace-pre-wrap">{message.content}</p>
-                            : <Answer message={message} />}
-                    </li>
-                ))}
-            </ol>
-            {(streaming || readingHistory || notice) && (
-                <p role="status" className="text-xs font-medium text-muted">
-                    {streaming ? "Generating an answer…" : readingHistory ? "Loading chat…" : notice}
-                </p>
-            )}
-            <form className="space-y-2" onSubmit={(event) => void send(event)}>
-                <label htmlFor={questionId} className="block text-xs font-medium text-muted">Question</label>
-                <textarea
-                    ref={questionRef}
-                    id={questionId}
-                    aria-describedby={disclosureId}
-                    className="motion-focus block w-full rounded-xl border border-border bg-background px-3 py-2 text-sm text-foreground outline-none placeholder:text-subtle focus:border-primary"
-                    rows={2}
-                    maxLength={2000}
-                    placeholder="Ask about this document…"
-                    value={draft}
-                    onChange={(event) => setDraft(event.target.value)}
-                    disabled={deleting}
-                />
-                <div className="relative flex items-center justify-between gap-2">
-                    <div id={disclosureId} className="flex min-w-0 items-center gap-1.5 text-xs text-subtle">
-                        <span className="truncate">{provider} processes excerpts &amp; messages</span>
-                        <InfoDisclosure
-                            label="Data retention and privacy details"
-                            content={`${provider} processes your question, recent messages, the document title and selected excerpts. Revize deletes chats after 30 days of inactivity. You can delete them sooner from History.`}
+            ) : (
+                <form
+                    onSubmit={send}
+                    className="mx-3 max-h-[55%] shrink-0 overflow-y-auto rounded-2xl border border-border bg-background p-2 focus-within:border-primary"
+                >
+                    <fieldset disabled={streaming || deleting} className="min-w-0 space-y-2">
+                        {mode !== "ask" && (
+                            <div className="inline-flex items-center rounded-full bg-surface-hover px-2 text-xs font-medium">
+                                {mode === "explain" ? (
+                                    <label>
+                                        Explain ·{" "}
+                                        <select
+                                            aria-label="Explanation level"
+                                            className="bg-surface-hover py-1"
+                                            value={options.level}
+                                            onChange={(e) => setOptions({ ...options, level: e.target.value as TutorOptions["level"] })}
+                                        >
+                                            <option value="eli5">Simple</option>
+                                            <option value="undergrad">Undergrad</option>
+                                            <option value="exam_prep">Exam prep</option>
+                                        </select>
+                                    </label>
+                                ) : mode === "practice" ? (
+                                    <button
+                                        type="button"
+                                        aria-expanded={settings}
+                                        onClick={() => setSettings(!settings)}
+                                        className="flex items-center gap-1"
+                                    >
+                                        Practice · {options.mcq_count + options.short_answer_count} Qs <ChevronDown size={13} />
+                                    </button>
+                                ) : (
+                                    "Grade"
+                                )}
+                                {status.chat && (
+                                    <button type="button" className="ml-1 p-1.5" aria-label="Remove mode" onClick={() => choose("ask")}>
+                                        <X size={13} />
+                                    </button>
+                                )}
+                            </div>
+                        )}
+                        {mode === "practice" && settings && (
+                            <div className="grid gap-1 text-xs">
+                                <label>
+                                    Difficulty{" "}
+                                    <select
+                                        className="bg-background"
+                                        value={options.difficulty}
+                                        onChange={(e) =>
+                                            setOptions({ ...options, difficulty: e.target.value as TutorOptions["difficulty"] })
+                                        }
+                                    >
+                                        <option value="easy">Easy</option>
+                                        <option value="medium">Medium</option>
+                                        <option value="hard">Hard</option>
+                                    </select>
+                                </label>
+                                {(["mcq_count", "short_answer_count"] as const).map((key) => (
+                                    <label key={key}>
+                                        {key === "mcq_count" ? "Multiple-choice questions" : "Short-answer questions"}{" "}
+                                        <select
+                                            className="bg-background"
+                                            value={options[key]}
+                                            onChange={(e) => setOptions({ ...options, [key]: Number(e.target.value) })}
+                                        >
+                                            {Array.from({ length: key === "mcq_count" ? 6 : 4 }, (_, i) => (
+                                                <option key={i}>{i}</option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                ))}
+                                <label>
+                                    <input
+                                        type="checkbox"
+                                        checked={wholeFile}
+                                        onChange={(e) => {
+                                            setWholeFile(e.target.checked);
+                                            setDraft("");
+                                        }}
+                                    />{" "}
+                                    Whole document
+                                </label>
+                                {!validMode && <p>Choose at least one question.</p>}
+                            </div>
+                        )}
+                        {mode === "grade" &&
+                            (options.item ? (
+                                <p className="max-h-16 overflow-auto text-xs break-words">
+                                    {options.item.prompt}{" "}
+                                    <button type="button" className="underline" onClick={() => choose("grade")}>
+                                        Custom question
+                                    </button>
+                                </p>
+                            ) : (
+                                <div className="space-y-1 text-xs">
+                                    <input
+                                        aria-label="Custom question"
+                                        placeholder="Question to grade"
+                                        className="w-full border-b border-border p-1"
+                                        maxLength={1000}
+                                        value={options.question}
+                                        onChange={(e) => setOptions({ ...options, question: e.target.value })}
+                                    />
+                                    <details>
+                                        <summary className="cursor-pointer text-muted">Optional rubric</summary>
+                                        <textarea
+                                            aria-label="Rubric points"
+                                            placeholder="One point per line"
+                                            className="w-full resize-none p-1"
+                                            maxLength={2407}
+                                            value={options.rubric}
+                                            onChange={(e) => setOptions({ ...options, rubric: e.target.value })}
+                                        />
+                                    </details>
+                                    {invalidRubric && <p>Use up to eight points of 300 characters each.</p>}
+                                </div>
+                            ))}
+                        <textarea
+                            ref={questionRef}
+                            rows={1}
+                            aria-label={modes[mode].label}
+                            aria-describedby={disclosureId}
+                            placeholder={wholeFile ? "Whole document" : modes[mode].placeholder}
+                            maxLength={modes[mode].limit}
+                            className="block max-h-[15dvh] min-h-10 w-full resize-none overflow-y-auto px-1 text-base outline-none placeholder:text-muted lg:text-sm"
+                            value={draft}
+                            onChange={(e) => {
+                                setDraft(e.target.value);
+                                setWholeFile(false);
+                            }}
                         />
-                    </div>
-                    <div className="flex shrink-0 items-center gap-2">
+                        {draft.length > modes[mode].limit && <p className="text-xs">Shorten to {modes[mode].limit} characters.</p>}
+                    </fieldset>
+                    <div className="mt-1 flex flex-wrap items-center gap-1">
+                        {available
+                            .filter((key) => key !== "ask")
+                            .map((key) => (
+                                <button
+                                    type="button"
+                                    key={key}
+                                    aria-pressed={key === mode}
+                                    disabled={streaming || deleting}
+                                    className="rounded-full border border-border px-2 py-1 text-xs text-muted hover:text-foreground aria-pressed:bg-surface-hover aria-pressed:text-foreground"
+                                    onClick={() => choose(key)}
+                                >
+                                    {modes[key].title}
+                                </button>
+                            ))}
+                        <span className="ml-auto rounded-md bg-surface-hover px-1.5 py-1 text-xs text-muted tabular-nums">
+                            {quota ? quota.remaining + "/" + quota.limit + " left" : quota === null ? "Quota unavailable" : "…"}
+                        </span>
                         {retry && !streaming && (
-                            <button type="button" className={BUTTON} disabled={deleting} onClick={() => {
-                                setDraft(retry);
-                                setRetry(null);
-                                setNotice("Question restored. Send it to try again.");
-                                questionRef.current?.focus();
-                            }}>
+                            <button type="button" className={BUTTON} onClick={() => choose("ask", retry)}>
                                 Retry
                             </button>
                         )}
-                        {streaming
-                            ? <button type="button" className={BUTTON} onClick={stop}>Stop</button>
-                            : <button type="submit" className={PRIMARY_BUTTON} disabled={!canSend}>Send</button>}
+                        {streaming ? (
+                            <button key="stop" type="button" className={BUTTON} onClick={stop}>
+                                Stop
+                            </button>
+                        ) : (
+                            <button
+                                key="send"
+                                type="submit"
+                                aria-label="Send"
+                                className="inline-flex size-8 items-center justify-center rounded-full bg-foreground text-background disabled:opacity-30"
+                                disabled={!canSend}
+                            >
+                                <ArrowUp size={17} />
+                            </button>
+                        )}
                     </div>
-                </div>
-            </form>
-
+                    {quota?.remaining === 0 && <p className="text-xs text-muted">Resets {new Date(quota.reset_at).toLocaleString()}</p>}
+                </form>
+            )}
+            <footer id={disclosureId} className="relative mx-3 flex shrink-0 items-center justify-center gap-1 py-2 text-xs text-muted">
+                <span>{provider + " processes excerpts & messages"}</span>
+                <InfoDisclosure
+                    label="Data retention and privacy details"
+                    content={
+                        provider +
+                        " processes your question, selected passages and the document title. Ask includes recent messages. Saved chats expire after 30 days of inactivity and can be deleted sooner. Tutor responses are temporary. Practice prompts and rubrics are available for grading for up to 30 minutes."
+                    }
+                />
+            </footer>
             <AlertDialog.Root open={deleteDialogOpen} onOpenChange={setDeleteDialogOpen}>
                 <AlertDialog.Portal>
                     <AlertDialog.Overlay className="motion-modal fixed inset-0 z-[100] bg-black/50 backdrop-blur-sm" />
                     <AlertDialog.Content className="motion-modal fixed top-1/2 left-1/2 z-[101] w-[calc(100%-2rem)] max-w-sm -translate-1/2 rounded-2xl border border-border bg-surface p-6 shadow-[0_8px_24px_rgba(17,17,19,0.08)] dark:shadow-none">
-                        <AlertDialog.Title className="text-lg font-medium text-foreground">
-                            Delete chat
-                        </AlertDialog.Title>
+                        <AlertDialog.Title className="text-lg font-medium text-foreground">Delete chat</AlertDialog.Title>
                         <AlertDialog.Description className="mt-2 text-sm text-muted">
                             Delete this chat and all its messages? This cannot be undone.
                         </AlertDialog.Description>
@@ -541,17 +936,7 @@ function ChatWorkspace({ provider, documentId, account }: { provider: string; do
     );
 }
 
-export default function DocumentAiChat({ provider, documentId, onSignIn }: { provider: string; documentId: number; onSignIn: () => void }) {
+export default function DocumentAiChat(props: Props) {
     const account = useAiAccount();
-
-    if (account === undefined) return <p role="status" className="text-sm text-muted">Checking sign-in…</p>;
-    if (!account) {
-        return (
-            <div className="rounded-xl border border-dashed border-border p-5">
-                <p className="mb-3 text-sm text-muted">Sign in to ask questions and access your saved chats.</p>
-                <button type="button" className={PRIMARY_BUTTON} onClick={onSignIn}>Sign in</button>
-            </div>
-        );
-    }
-    return <ChatWorkspace provider={provider} key={`${documentId}:${account.id}`} documentId={documentId} account={account} />;
+    return <ChatWorkspace key={props.documentId + ":" + account?.id} {...props} account={account} />;
 }

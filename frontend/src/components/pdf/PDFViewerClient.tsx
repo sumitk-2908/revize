@@ -6,7 +6,7 @@ import {
   Share2, Link as LinkIcon, Check, Maximize, Minimize, Search, X,
   ThumbsUp, Flag, BookOpen, List, Keyboard, Columns3, Map,
   Download, File as FileIcon, FileText, FileSpreadsheet, Presentation,
-  ChevronDown, Moon, Sun, Printer, Highlighter, StickyNote,
+  ChevronDown, Minus, Plus, Moon, Sun, Printer, Highlighter, StickyNote,
   PenLine, Bookmark, MoreHorizontal, PanelLeft, RotateCcw
 } from "lucide-react";
 import { useRouter } from 'next/navigation';
@@ -123,6 +123,7 @@ export default function PDFViewerClient({
   const viewerRef = useRef<HTMLDivElement>(null);
   const fullscreenRef = useRef<HTMLDivElement>(null);
   const fullscreenTriggerRef = useRef<HTMLButtonElement>(null);
+  const moreActionsTriggerRef = useRef<HTMLButtonElement>(null);
 
   // Natural aspect ratio of an image document, measured once it loads, so the
   // zoom box matches the image instead of guessing A4 like the PDF path does.
@@ -475,7 +476,11 @@ export default function PDFViewerClient({
     setIsOutlineOpen(false);
     setIsMinimapOpen(false);
     setIsShortcutsOpen(false);
-    requestAnimationFrame(() => fullscreenTriggerRef.current?.focus());
+    requestAnimationFrame(() => {
+      const fullscreenTrigger = fullscreenTriggerRef.current;
+      if (fullscreenTrigger?.getClientRects().length) fullscreenTrigger.focus();
+      else moreActionsTriggerRef.current?.focus();
+    });
   }, []);
 
   useEffect(() => {
@@ -725,14 +730,8 @@ export default function PDFViewerClient({
       <div ref={viewerRef} className={isFullscreen ? "relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface" : "@container flex min-h-0 flex-1 flex-col overflow-hidden"}>
         <Tooltip.Provider>
           {!isFullscreen && (
-            <header className="relative z-10 flex h-12 shrink-0 items-center justify-between gap-1.5 border-b border-border bg-surface px-2 text-foreground @md:px-3">
-              {/* Use the reader width because both sidebars can narrow the canvas. */}
-              <div className={`${canZoom ? "hidden @2xl:flex" : "flex"} min-w-0 flex-1 items-center`}>
-                <h2 className="truncate text-sm font-medium text-foreground">{documentMeta.title}</h2>
-              </div>
-
-              {/* Center: page navigation and zoom controls */}
-              <div className="flex min-w-0 shrink-0 items-center gap-0.5 @md:gap-1">
+            <header aria-label="Document reader controls" className="relative z-10 flex h-12 shrink-0 items-center justify-between gap-1.5 border-b border-border bg-surface px-2 text-foreground @md:px-3 @lg:grid @lg:grid-cols-3">
+              <div className="flex min-w-0 items-center gap-0.5">
                 {isPdf && (
                   <div className="flex shrink-0 items-center gap-0.5">
                     <ToolTip label="Previous page">
@@ -770,8 +769,24 @@ export default function PDFViewerClient({
                   </div>
                 )}
 
-                {canZoom && isPdf && <span className="mx-1 h-4 w-px shrink-0 bg-border @md:mx-1.5" aria-hidden="true" />}
+                {isPdf && (
+                  <ToolTip label={isSearchOpen ? "Close search" : "Find in document (Ctrl + F)"}>
+                    <button
+                      type="button"
+                      aria-label={isSearchOpen ? "Close document search" : "Open document search"}
+                      onClick={() => {
+                        if (isSearchOpen) pdfSearch.setQuery('');
+                        setIsSearchOpen(!isSearchOpen);
+                      }}
+                      className={`${TOOLBAR_BUTTON_BASE} ${isSearchOpen ? 'hidden bg-accent text-foreground @lg:inline-flex' : 'hidden @md:inline-flex'}`}
+                    >
+                      <Search size={16} strokeWidth={1.5} />
+                    </button>
+                  </ToolTip>
+                )}
+              </div>
 
+              <div className="flex shrink-0 justify-center">
                 {canZoom && (
                   <div className="flex shrink-0 items-center gap-0.5">
                     <ToolTip label="Zoom out (Ctrl + -)">
@@ -781,7 +796,7 @@ export default function PDFViewerClient({
                         onClick={() => setScale((s) => Math.max(s - 0.2, 0.6))}
                         className={`${TOOLBAR_BUTTON_BASE} hidden @md:inline-flex`}
                       >
-                        <ZoomOut size={16} strokeWidth={1.5} />
+                        <Minus size={16} strokeWidth={1.5} />
                       </button>
                     </ToolTip>
                     <DropdownMenu.Root modal={false}>
@@ -813,66 +828,14 @@ export default function PDFViewerClient({
                         onClick={() => setScale((s) => Math.min(s + 0.2, 2.5))}
                         className={`${TOOLBAR_BUTTON_BASE} hidden @md:inline-flex`}
                       >
-                        <ZoomIn size={16} strokeWidth={1.5} />
+                        <Plus size={16} strokeWidth={1.5} />
                       </button>
                     </ToolTip>
                   </div>
                 )}
               </div>
 
-              {/* Right: inline search, dark-page toggle, download & actions */}
-              <div className="flex shrink-0 items-center gap-0.5">
-                {isPdf && isSearchOpen && (
-                  <div className="flex items-center gap-0.5 @max-5xl:absolute @max-5xl:inset-0 @max-5xl:z-20 @max-5xl:bg-surface @max-5xl:px-2">
-                    <Search size={14} strokeWidth={1.5} className="ml-1 shrink-0 text-subtle @5xl:hidden" aria-hidden="true" />
-                    <input
-                      ref={searchInputRef}
-                      autoFocus
-                      aria-label="Search document text"
-                      value={pdfSearch.query}
-                      onChange={(event) => pdfSearch.setQuery(event.target.value)}
-                      placeholder="Find in document"
-                      className="motion-focus h-8 min-w-0 flex-1 rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none placeholder:text-subtle focus:border-primary @5xl:w-40 @5xl:flex-none"
-                    />
-                    {(pdfSearch.isSearching || pdfSearch.query) && (
-                      <span aria-live="polite" className="w-9 shrink-0 text-center font-mono text-[10px] tabular-nums text-subtle">
-                        {pdfSearch.isSearching ? '…' : `${pdfSearch.matches.length ? pdfSearch.activeIndex + 1 : 0}/${pdfSearch.matches.length}`}
-                      </span>
-                    )}
-                    <button type="button" aria-label="Previous search result" disabled={!pdfSearch.matches.length} onClick={() => navigateSearch('prev')} className={TOOLBAR_BUTTON}>
-                      <ChevronLeft size={14} strokeWidth={1.5} />
-                    </button>
-                    <button type="button" aria-label="Next search result" disabled={!pdfSearch.matches.length} onClick={() => navigateSearch('next')} className={TOOLBAR_BUTTON}>
-                      <ChevronRight size={14} strokeWidth={1.5} />
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Close document search"
-                      onClick={() => { setIsSearchOpen(false); pdfSearch.setQuery(''); }}
-                      className={`${TOOLBAR_BUTTON} @5xl:hidden`}
-                    >
-                      <X size={15} strokeWidth={1.5} />
-                    </button>
-                  </div>
-                )}
-
-                {isPdf && (
-                  <span className="mx-1 hidden h-4 w-px shrink-0 bg-border @2xl:block" aria-hidden="true" />
-                )}
-
-                {isPdf && (
-                  <ToolTip label={isSearchOpen ? "Close search" : "Find in document (Ctrl + F)"}>
-                    <button
-                      type="button"
-                      aria-label={isSearchOpen ? "Close document search" : "Open document search"}
-                      onClick={() => setIsSearchOpen((open) => !open)}
-                      className={`${TOOLBAR_BUTTON_BASE} ${isSearchOpen ? 'hidden bg-accent text-foreground @5xl:inline-flex' : 'hidden @md:inline-flex'}`}
-                    >
-                      <Search size={16} strokeWidth={1.5} />
-                    </button>
-                  </ToolTip>
-                )}
-
+              <div className="flex shrink-0 items-center justify-end gap-0.5">
                 {isPdf && (
                   <ToolTip label={isReadingDark ? "Light page mode" : "Dark page mode"}>
                     <button
@@ -887,8 +850,6 @@ export default function PDFViewerClient({
                   </ToolTip>
                 )}
 
-                <span className="mx-1 hidden h-4 w-px shrink-0 bg-border @2xl:block" aria-hidden="true" />
-
                 <ToolTip label="Download">
                   <button
                     type="button"
@@ -899,50 +860,6 @@ export default function PDFViewerClient({
                     <Download size={16} strokeWidth={1.5} />
                   </button>
                 </ToolTip>
-
-                <ToolTip label={userRating ? "Remove upvote" : "Upvote document"}>
-                  <button
-                    type="button"
-                    aria-label={userRating ? "Remove upvote" : "Upvote document"}
-                    aria-pressed={userRating === true}
-                    onClick={handleToggleUpvote}
-                    className={`${TOOLBAR_BUTTON_BASE} hidden @2xl:inline-flex ${userRating ? 'bg-success/15 text-success hover:bg-success/25 hover:text-success' : ''}`}
-                  >
-                    <ThumbsUp size={16} strokeWidth={1.5} className={userRating ? 'fill-success' : ''} />
-                  </button>
-                </ToolTip>
-
-                <ToolTip label="Report an issue">
-                  <button
-                    type="button"
-                    aria-label="Report document"
-                    onClick={() => setIsFlagModalOpen(true)}
-                    className={`${TOOLBAR_BUTTON_BASE} hidden @2xl:inline-flex`}
-                  >
-                    <Flag size={16} strokeWidth={1.5} />
-                  </button>
-                </ToolTip>
-
-                <DropdownMenu.Root modal={false}>
-                  <ToolTip label="Share">
-                    <DropdownMenu.Trigger asChild>
-                      <button type="button" aria-label="Share document" className={`${TOOLBAR_BUTTON_BASE} hidden @2xl:inline-flex`}>
-                        <Share2 size={16} strokeWidth={1.5} />
-                      </button>
-                    </DropdownMenu.Trigger>
-                  </ToolTip>
-                  <DropdownMenu.Portal>
-                    <DropdownMenu.Content className="motion-dropdown z-50 min-w-36 overflow-hidden rounded-xl border border-border bg-surface p-1 shadow-[0_8px_24px_rgba(17,17,19,0.08)] dark:shadow-none" align="end" sideOffset={6}>
-                      <DropdownMenu.Item onClick={handleCopyLink} className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover">
-                        {copied ? <Check size={14} strokeWidth={1.5} className="text-success" /> : <LinkIcon size={14} strokeWidth={1.5} />}
-                        {copied ? 'Copied' : 'Copy link'}
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Item onClick={handleWhatsAppShare} className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-success outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover">
-                        WhatsApp
-                      </DropdownMenu.Item>
-                    </DropdownMenu.Content>
-                  </DropdownMenu.Portal>
-                </DropdownMenu.Root>
 
                 {canZoom ? (
                   <ToolTip label="Fullscreen">
@@ -964,25 +881,25 @@ export default function PDFViewerClient({
                       target="_blank"
                       rel="noopener noreferrer"
                       onClick={handleOpenFile}
-                      className={`${TOOLBAR_BUTTON_BASE} hidden @2xl:inline-flex`}
+                      className={`${TOOLBAR_BUTTON_BASE} hidden @lg:inline-flex`}
                     >
                       <Maximize size={16} strokeWidth={1.5} />
                     </a>
                   </ToolTip>
                 )}
 
-                {/* Keep secondary actions accessible in narrow reader panes */}
                 <DropdownMenu.Root modal={false}>
                   <DropdownMenu.Trigger asChild>
                     <button
                       type="button"
+                      ref={moreActionsTriggerRef}
                       aria-label="More reader actions"
-                      className={`${TOOLBAR_BUTTON_BASE} inline-flex size-7 @md:size-8 @2xl:hidden`}
+                      className={`${TOOLBAR_BUTTON_BASE} inline-flex size-7 @md:size-8`}
                     >
                       <MoreHorizontal size={16} strokeWidth={1.5} />
                     </button>
                   </DropdownMenu.Trigger>
-                  <DropdownMenu.Portal>
+                  <DropdownMenu.Portal container={viewerRef.current}>
                     <DropdownMenu.Content
                       align="end"
                       sideOffset={6}
@@ -1001,7 +918,7 @@ export default function PDFViewerClient({
                             pendingSearchFocusRef.current = true;
                             setIsSearchOpen(true);
                           }}
-                          className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover"
+                          className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover @lg:hidden"
                         >
                           <Search size={14} strokeWidth={1.5} className="text-subtle" />
                           <span>Find in document</span>
@@ -1009,7 +926,7 @@ export default function PDFViewerClient({
                       )}
                       <DropdownMenu.Item
                         onSelect={() => { void handleDownloadClick(); }}
-                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover"
+                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover @lg:hidden"
                       >
                         <Download size={14} strokeWidth={1.5} className="text-subtle" />
                         <span>Download</span>
@@ -1021,19 +938,38 @@ export default function PDFViewerClient({
                         <ThumbsUp size={14} strokeWidth={1.5} className={userRating ? 'fill-success text-success' : 'text-subtle'} />
                         <span>{userRating ? 'Remove upvote' : 'Upvote'}</span>
                       </DropdownMenu.Item>
+                      <DropdownMenu.Sub>
+                        <DropdownMenu.SubTrigger className="hidden cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover data-[state=open]:bg-surface-hover @lg:flex">
+                          <Share2 size={14} strokeWidth={1.5} className="text-subtle" />
+                          <span>Share</span>
+                          <ChevronRight size={14} strokeWidth={1.5} className="ml-auto text-subtle" />
+                        </DropdownMenu.SubTrigger>
+                        <DropdownMenu.Portal>
+                          <DropdownMenu.SubContent sideOffset={6} className="motion-dropdown z-50 min-w-36 rounded-xl border border-border bg-surface p-1 shadow-[0_8px_24px_rgba(17,17,19,0.08)] dark:shadow-none">
+                            <DropdownMenu.Item onSelect={handleCopyLink} className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover">
+                              {copied ? <Check size={14} strokeWidth={1.5} className="text-success" /> : <LinkIcon size={14} strokeWidth={1.5} className="text-subtle" />}
+                              {copied ? 'Link copied' : 'Copy link'}
+                            </DropdownMenu.Item>
+                            <DropdownMenu.Item onSelect={handleWhatsAppShare} className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover">
+                              <Share2 size={14} strokeWidth={1.5} className="text-success" />
+                              Share on WhatsApp
+                            </DropdownMenu.Item>
+                          </DropdownMenu.SubContent>
+                        </DropdownMenu.Portal>
+                      </DropdownMenu.Sub>
                       <DropdownMenu.Item
                         onSelect={handleCopyLink}
-                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover"
+                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover @lg:hidden"
                       >
-                        {copied ? <Check size={14} strokeWidth={1.5} className="text-success" /> : <Share2 size={14} strokeWidth={1.5} className="text-subtle" />}
-                        <span>{copied ? 'Link copied' : 'Copy link'}</span>
+                        {copied ? <Check size={14} strokeWidth={1.5} className="text-success" /> : <LinkIcon size={14} strokeWidth={1.5} className="text-subtle" />}
+                        {copied ? 'Link copied' : 'Copy link'}
                       </DropdownMenu.Item>
                       <DropdownMenu.Item
                         onSelect={handleWhatsAppShare}
-                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-success outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover"
+                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover @lg:hidden"
                       >
-                        <Share2 size={14} strokeWidth={1.5} />
-                        <span>Share on WhatsApp</span>
+                        <Share2 size={14} strokeWidth={1.5} className="text-success" />
+                        Share on WhatsApp
                       </DropdownMenu.Item>
                       <DropdownMenu.Item
                         onSelect={() => setIsFlagModalOpen(true)}
@@ -1042,11 +978,11 @@ export default function PDFViewerClient({
                         <Flag size={14} strokeWidth={1.5} className="text-subtle" />
                         <span>Report issue</span>
                       </DropdownMenu.Item>
-                      <DropdownMenu.Separator className="my-1 h-px bg-border" />
+                      <DropdownMenu.Separator className="my-1 h-px bg-border @lg:hidden" />
                       {canZoom ? (
                         <DropdownMenu.Item
                           onSelect={() => setIsFullscreen(true)}
-                          className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover"
+                          className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover @lg:hidden"
                         >
                           <Maximize size={14} strokeWidth={1.5} className="text-subtle" />
                           <span>Fullscreen</span>
@@ -1058,7 +994,7 @@ export default function PDFViewerClient({
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={handleOpenFile}
-                            className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover"
+                            className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover @lg:hidden"
                           >
                             <Maximize size={14} strokeWidth={1.5} className="text-subtle" />
                             <span>Open file</span>
@@ -1070,26 +1006,37 @@ export default function PDFViewerClient({
                 </DropdownMenu.Root>
               </div>
 
-              {isPdf && (
-                <div
-                  className={`absolute inset-x-0 bottom-0 h-0.5 w-full bg-border ${isSearchOpen ? 'hidden @5xl:block' : ''}`}
-                  aria-label="Reading progress"
-                >
-                  <div
-                    className="pointer-events-none h-full bg-ribbon"
-                    style={{ width: `${numPages > 0 ? Math.min(100, Math.max(0, (currentPage / numPages) * 100)) : 0}%` }}
-                  />
+              {isPdf && isSearchOpen && (
+                <div className="absolute z-20 flex items-center gap-0.5 bg-surface px-2 @max-lg:inset-0 @lg:top-full @lg:left-3 @lg:w-88 @lg:rounded-lg @lg:border @lg:border-border @lg:py-1.5 @lg:shadow-sm">
+                  <Search size={14} strokeWidth={1.5} className="ml-1 shrink-0 text-subtle" aria-hidden="true" />
                   <input
-                    id="pdf-progress-range"
-                    aria-label="Page progress"
-                    type="range"
-                    min="1"
-                    max={Math.max(1, numPages)}
-                    value={currentPage}
-                    onChange={(event) => goToPage(Number(event.target.value))}
-                    className="absolute inset-0 m-0 h-0.5 w-full bg-transparent"
+                    ref={searchInputRef}
+                    autoFocus
+                    aria-label="Search document text"
+                    value={pdfSearch.query}
+                    onChange={(event) => pdfSearch.setQuery(event.target.value)}
+                    placeholder="Find in document"
+                    className="motion-focus h-8 min-w-0 flex-1 rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none placeholder:text-subtle focus:border-primary"
                   />
-                  <span className="sr-only">Page {currentPage} of {numPages}</span>
+                  {(pdfSearch.isSearching || pdfSearch.query) && (
+                    <span aria-live="polite" className="w-9 shrink-0 text-center font-mono text-[10px] tabular-nums text-subtle">
+                      {pdfSearch.isSearching ? '…' : `${pdfSearch.matches.length ? pdfSearch.activeIndex + 1 : 0}/${pdfSearch.matches.length}`}
+                    </span>
+                  )}
+                  <button type="button" aria-label="Previous search result" disabled={!pdfSearch.matches.length} onClick={() => navigateSearch('prev')} className={TOOLBAR_BUTTON}>
+                    <ChevronLeft size={14} strokeWidth={1.5} />
+                  </button>
+                  <button type="button" aria-label="Next search result" disabled={!pdfSearch.matches.length} onClick={() => navigateSearch('next')} className={TOOLBAR_BUTTON}>
+                    <ChevronRight size={14} strokeWidth={1.5} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Close document search"
+                    onClick={() => { setIsSearchOpen(false); pdfSearch.setQuery(''); }}
+                    className={`${TOOLBAR_BUTTON} @lg:hidden`}
+                  >
+                    <X size={15} strokeWidth={1.5} />
+                  </button>
                 </div>
               )}
             </header>

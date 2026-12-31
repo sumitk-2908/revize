@@ -11,6 +11,7 @@ interface SidebarContextType {
   pathname: string;
   isOffline: boolean;
   sidebarCollapsed: boolean;
+  setReaderCollapsed: (value: boolean | null) => void;
   showMobileMenu: boolean;
   sidebarLoading: boolean;
   pendingCount: number;
@@ -31,6 +32,7 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [isOffline, setIsOffline] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [readerCollapsed, setReaderCollapsed] = useState<boolean | null>(null);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [sidebarLoading, setSidebarLoading] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
@@ -117,8 +119,8 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <SidebarContext.Provider value={{
-      pathname, isOffline, sidebarCollapsed, showMobileMenu, sidebarLoading, pendingCount, searchQuery, searchMode, globalSearchResults, isSearching,
-      setSidebarCollapsed, setShowMobileMenu, setSearchQuery, setSearchMode
+      pathname, isOffline, sidebarCollapsed: readerCollapsed ?? sidebarCollapsed, showMobileMenu, sidebarLoading, pendingCount, searchQuery, searchMode, globalSearchResults, isSearching,
+      setReaderCollapsed, setSidebarCollapsed: readerCollapsed === null ? setSidebarCollapsed : setReaderCollapsed, setShowMobileMenu, setSearchQuery, setSearchMode
     }}>
       {children}
     </SidebarContext.Provider>
