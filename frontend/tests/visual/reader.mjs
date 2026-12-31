@@ -37,17 +37,16 @@ try {
     await checkFit();
     const initialUrl = page.url();
     if (width < 1024) {
-      const actions = page.getByRole("toolbar", { name: "Document study and discussion actions" });
-      for (const name of ["Study AI", "Discussion"]) {
-        const trigger = actions.getByRole("button", { name: new RegExp(name) });
-        await trigger.click();
-        await expect(button("Close panel")).toBeVisible();
-        await page.keyboard.press("Escape");
-        await expect(button("Close panel")).toBeHidden();
-        await expect(trigger).toBeFocused();
-        await expect(page).toHaveURL(initialUrl);
-        await checkFit();
-      }
+      const actions = page.getByRole("toolbar", { name: "Document study actions" });
+      const trigger = actions.getByRole("button", { name: "Study AI" });
+      await trigger.click();
+      await expect(page.getByRole("dialog", { name: "Study AI" })).toBeVisible();
+      await expect(button("Close panel")).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(button("Close panel")).toBeHidden();
+      await expect(trigger).toBeFocused();
+      await expect(page).toHaveURL(initialUrl);
+      await checkFit();
     } else {
       await expect(button("Download document")).toBeVisible();
       await button("Collapse side panel").click();

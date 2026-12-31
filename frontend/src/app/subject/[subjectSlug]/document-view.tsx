@@ -4,7 +4,6 @@ import { Metadata } from "next";
 import { supabase } from "@/app/lib/api/core";
 import { subjectSlug as slugifySubject, documentPath, isModulelessDocument } from "@/components/layout/utils";
 import { normalizeTitle } from "@/app/lib/subject-config";
-import Breadcrumb from "@/components/ui/Breadcrumb";
 import DocumentReaderWorkspace from "@/components/subject/DocumentReaderWorkspace";
 
 /**
@@ -174,8 +173,7 @@ export default async function DocumentView({
 
   return (
     <div className="mx-auto max-w-[90rem] space-y-3 pb-14 lg:pb-0">
-      <Breadcrumb className="mb-0" />
-      <DocumentReaderWorkspace documentMeta={documentMeta} summary={summary} />
+      <DocumentReaderWorkspace key={documentMeta.id} documentMeta={documentMeta} summary={summary} />
     </div>
   );
 }

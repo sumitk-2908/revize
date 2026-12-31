@@ -189,10 +189,14 @@ test("all four modes share a composer and thread", async ({ page }) => {
   await page.getByText("Alice").click();
   const starters = page.locator('[aria-label="Start with this document"]');
   await expect(starters.getByRole("button")).toHaveCount(4);
+  await expect(page.getByRole("button", { name: "New chat" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Explain", exact: true })).toHaveCount(1);
   await starters.getByRole("button", { name: "Explain" }).click();
   await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
   await page.getByLabel("Concept or excerpt").fill("Mean");
   await page.getByRole("button", { name: "Send" }).click();
+  await expect(starters).toBeHidden();
+  await expect(page.getByRole("button", { name: "Explain", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Practice this" }).click();
   await expect(page.getByLabel("Topic", { exact: true })).toHaveValue("Mean");
   await page.getByRole("button", { name: "Remove mode" }).click();
@@ -201,4 +205,5 @@ test("all four modes share a composer and thread", async ({ page }) => {
   await expect(page.getByText(/Sarvam AI processes excerpts/)).toHaveCount(1);
   await page.getByRole("button", {name: "New chat"}).click();
   await expect(starters).toBeVisible();
+  await expect(page.getByRole("button", { name: "New chat" })).toHaveCount(0);
 });

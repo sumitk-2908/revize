@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { Loader2 } from "lucide-react";
 import ErrorBoundary from "@/components/ui/ErrorBoundary";
+import type { PdfLocation } from "./PDFViewerClient";
 
 // The dynamic import with ssr: false is perfectly valid inside a Client Component
 const PDFViewerClient = dynamic(() => import("./PDFViewerClient"), {
@@ -22,16 +23,18 @@ const PDFViewerClient = dynamic(() => import("./PDFViewerClient"), {
 export default function PDFViewerWrapper({
   documentMeta,
   className,
+  onPdfLocationChange,
 }: {
   documentMeta: any;
   className?: string;
+  onPdfLocationChange?: (location: PdfLocation) => void;
 }) {
   return (
     <ErrorBoundary
       title="Document viewer could not load"
       message="The document viewer ran into a problem. Try refreshing, or open the file in a new tab."
     >
-      <PDFViewerClient documentMeta={documentMeta} className={className} />
+      <PDFViewerClient documentMeta={documentMeta} className={className} onPdfLocationChange={onPdfLocationChange} />
     </ErrorBoundary>
   );
 }

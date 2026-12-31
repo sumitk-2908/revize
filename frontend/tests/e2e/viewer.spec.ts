@@ -64,9 +64,16 @@ test.describe('PDF Viewer Flow', () => {
     await expect(page.getByRole('menuitem', { name: 'Report issue' })).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Find in document' })).toBeHidden();
     await expect(page.getByRole('menuitem', { name: 'Fullscreen' })).toBeHidden();
-    await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
-    await expect(page.getByRole('menuitem', { name: 'Copy link' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Share on WhatsApp' })).toBeVisible();
+    const checkShare = async () => {
+      const copy = page.getByRole('menuitem', { name: 'Copy link' });
+      const whatsapp = page.getByRole('menuitem', { name: 'Share on WhatsApp' });
+      await expect(copy).toBeHidden();
+      await expect(whatsapp).toBeHidden();
+      await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
+      await expect(copy).toBeInViewport({ ratio: 1 });
+      await expect(whatsapp).toBeInViewport({ ratio: 1 });
+    };
+    await checkShare();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu')).toHaveCount(0);
 
@@ -74,9 +81,14 @@ test.describe('PDF Viewer Flow', () => {
     const readerDialog = page.getByRole('dialog', { name: /Reading / });
     await expect(readerDialog).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'Document breadcrumb' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Toggle minimap' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Toggle document outline' })).toBeVisible();
-    await expect(page.getByRole('button', { name: 'Download document' })).toBeVisible();
+    const controls = readerDialog.locator('header[aria-label="Fullscreen reader controls"]');
+    await expect(controls.getByRole('button', { name: /minimap|outline|pen tool|split view|bookmarks|sticky note|highlight|go back/i })).toHaveCount(0);
+    await controls.getByRole('button', { name: 'More reader actions' }).click();
+    await expect(page.getByRole('menuitem', { name: 'Download' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Keyboard shortcuts' })).toBeVisible();
+    await checkShare();
+    await page.keyboard.press('Escape');
+    await expect(readerDialog).toBeVisible();
     await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
 
     await page.keyboard.press('?');
@@ -84,13 +96,40 @@ test.describe('PDF Viewer Flow', () => {
     await page.keyboard.press('Escape');
     await expect(readerDialog).toBeHidden();
 
+    for (const width of [320, 390, 510]) {
+      await page.setViewportSize({ width, height: 844 });
+      await more.click();
+      for (const [button, item] of [['Open document search', 'Find in document'], ['Download document', 'Download']]) {
+        const onToolbar = await toolbar.getByRole('button', { name: button }).isVisible();
+        await expect(page.getByRole('menuitem', { name: item, exact: true })).toBeVisible({ visible: !onToolbar });
+      }
+      await checkShare();
+      await page.keyboard.press('Escape');
+    }
+
+    await page.setViewportSize({ width: 320, height: 740 });
+    await more.click();
+    await page.getByRole('menuitem', { name: 'Fullscreen' }).click();
+    await expect(controls).toBeVisible();
+    await expect.poll(() => controls.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0);
+    await controls.getByRole('button', { name: 'More reader actions' }).click();
+    await checkShare();
+    await page.keyboard.press('Escape');
+    await controls.getByRole('button', { name: 'Zoom preset' }).click();
+    await page.getByRole('menuitem', { name: '150%' }).click();
+    await controls.getByRole('button', { name: 'Open document search' }).click();
+    await expect(search).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(search).toBeHidden();
+    await controls.getByRole('button', { name: 'Exit fullscreen reader' }).click();
+
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(toolbar).toHaveCSS('height', '48px');
     await expect.poll(() => toolbar.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0);
     await expect(toolbar.getByRole('button', { name: 'Open document search' })).toBeHidden();
     await more.click();
     await expect(page.getByRole('menuitem', { name: 'Fullscreen' })).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Copy link' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Share', exact: true })).toBeVisible();
     await page.getByRole('menuitem', { name: 'Find in document' }).click();
     await expect(search).toBeFocused();
     await page.getByRole('button', { name: 'Close document search' }).click();
@@ -109,20 +148,41 @@ test('desktop reading space allows manual expansion and mobile uses the same stu
   const open = page.getByRole('button', { name: 'Open sidebar', exact: true });
   await expect(open).toBeVisible();
   await open.click();
-  const tabs = page.getByRole('tablist', { name: 'Reader side panel' });
-  await tabs.getByRole('tab', { name: /Discussion/ }).click();
-  await tabs.getByRole('tab', { name: 'Study AI' }).click();
+  const panel = page.getByRole('complementary', { name: 'Document study panel' });
+  await expect(panel.getByRole('heading', { name: 'Study AI' })).toBeVisible();
+  await expect(panel.getByRole('tab', { name: /Discussion/ })).toHaveCount(0);
+  await panel.getByRole('button', { name: 'Collapse side panel' }).click();
+  await expect(page.getByRole('button', { name: 'Expand side panel' })).toBeFocused();
+  await page.getByRole('button', { name: 'Expand side panel' }).click();
+  await expect(panel.getByRole('button', { name: 'Collapse side panel' })).toBeFocused();
   await expect(page.getByRole('button', { name: 'Close sidebar', exact: true })).toBeVisible();
   const starters = page.getByRole('group', { name: 'Start with this document' });
   await expect(starters.getByRole('button')).toHaveCount(4);
+  await expect(page.getByRole('group', { name: 'Suggested questions' }).getByRole('button')).toHaveCount(3);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole('toolbar', { name: 'Document study and discussion actions' })
-    .getByRole('button', { name: 'Study AI' }).click();
+  const trigger = page.getByRole('toolbar', { name: 'Document study actions' }).getByRole('button', { name: 'Study AI' });
+  await trigger.click();
   const drawer = page.getByRole('dialog', { name: 'Study AI' });
   await expect(drawer).toBeVisible();
   await expect(starters.getByRole('button')).toHaveCount(4);
   await expect(drawer.getByRole('button', { name: 'Data retention and privacy details' })).toHaveCount(1);
-  await drawer.getByRole('button', { name: /Discussion/ }).click();
-  await expect(page.getByRole('dialog', { name: 'Discussion' })).toBeVisible();
+  await expect(drawer.getByRole('button', { name: /Discussion/ })).toHaveCount(0);
+  await drawer.getByRole('button', { name: 'Close panel' }).click();
+  await expect(drawer).toBeHidden();
+  await expect(trigger).toBeFocused();
+});
+
+test('shared page links open the requested PDF page', async ({ page }) => {
+  const path = process.env.PLAYWRIGHT_TEST_PDF_PATH;
+  test.skip(!path, 'Set PLAYWRIGHT_TEST_PDF_PATH to a published PDF with multiple pages.');
+  await page.goto(`${path!.split('#')[0]}#page=2`);
+  const toolbar = page.locator('header[aria-label="Document reader controls"]');
+  await expect(page.locator('.react-pdf__Page canvas').first()).toBeVisible({ timeout: 20000 });
+  test.skip(await toolbar.getByText('/ 1', { exact: true }).isVisible(), 'The published PDF must have at least two pages.');
+  const jump = toolbar.getByRole('textbox', { name: 'Jump to page' });
+  await expect(jump).toHaveValue('2');
+  await page.evaluate(() => { window.location.hash = 'page=1'; });
+  await expect(jump).toHaveValue('1');
+  await expect(page.getByText(/^(Discuss( \(\d+\))?|Ask Community)$/)).toBeVisible();
 });

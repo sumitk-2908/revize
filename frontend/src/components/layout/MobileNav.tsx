@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
-import { Home, User, Bookmark, Menu, X, Upload, Clock, LogOut, Inbox, ClipboardList, Moon, Sun, Bell, CheckCheck, BarChart2 } from "lucide-react";
+import { Home, User, Bookmark, Menu, X, Upload, Clock, LogOut, Inbox, ClipboardList, Moon, Sun, Bell, CheckCheck, BarChart2, MessagesSquare } from "lucide-react";
 import { useSidebar } from "@/app/context/SidebarContext";
 import { useAuth } from "@/app/context/AuthContext";
 import { useTheme } from "@/app/context/ThemeContext";
@@ -99,6 +99,11 @@ export const MobileNav = () => {
                     </Link>
                   </Dialog.Close>
                 )}
+                <Dialog.Close asChild>
+                  <Link href="/discussions" aria-current={pathname === "/discussions" ? "page" : undefined} className={tileClassName}>
+                    <MessagesSquare size={20} strokeWidth={1.5} className="shrink-0" aria-hidden="true" /> Discussions
+                  </Link>
+                </Dialog.Close>
                 <Dialog.Close asChild>
                   <Link href="/recent-uploads" className={tileClassName}>
                     <Upload size={20} strokeWidth={1.5} className="shrink-0" aria-hidden="true" /> Recent uploads

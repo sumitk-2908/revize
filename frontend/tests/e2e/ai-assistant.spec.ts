@@ -32,6 +32,9 @@ test("published summary remains in HTML and guest makes no private requests", as
   expect(reads).toBe(0);
   await page.getByText("Alice").click();
   await expect(page.getByRole("textbox")).toBeVisible();
+  await page.getByRole("group", { name: "Suggested questions" }).getByRole("button").first().click();
+  await expect(page.getByLabel("Question", { exact: true })).toHaveValue("What are the main ideas in this document?");
+  await expect(page.getByRole("button", { name: "New chat" })).toHaveCount(0);
   await page.getByRole("button", { name: "Data retention and privacy details" }).click();
   await expect(page.getByText(/Sarvam AI processes your question/)).toBeVisible();
   await expect(page.getByText(/30 days of inactivity/)).toBeVisible();
@@ -73,7 +76,8 @@ test("no automatic generation, linked evidence, deletion and account isolation",
   await expect(page.getByText("Evidence here")).toBeVisible();
   await expect(page.getByText("[9]")).toHaveCount(0);
   await page.route("**/chat/sessions/s", route => route.fulfill({ status: 204 }));
-  await page.getByRole("button", { name: "Delete chat" }).click();
+  await page.getByRole("button", { name: /Saved chat history/ }).click();
+  await page.getByRole("menuitem", { name: "Delete chat" }).click();
   await page.getByRole("alertdialog").getByRole("button", { name: "Delete chat" }).click();
   await expect(page.getByText("Chat deleted.")).toBeVisible();
   await expect(page.getByText("Explain this")).toHaveCount(0);

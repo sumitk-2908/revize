@@ -59,7 +59,7 @@ export const AUTH_PROMPT_COPY: Record<AuthPromptFeature, AuthPromptCopy> = {
   },
   comment: {
     title: "Join the discussion",
-    description: "Sign in to ask questions, help others, and add your insights to these notes.",
+    description: "Sign in to ask a question, reply, or upvote a post in your course.",
   },
   resourceRequest: {
     title: "Request a resource",

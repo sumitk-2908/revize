@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 import { BookOpen, Brain, FileText, LockKeyhole } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/app/context/AuthContext";
@@ -15,7 +16,7 @@ import StudyPanelShell, { type StudyTabDef } from "./study/StudyPanelShell";
 import SummaryTab from "./study/SummaryTab";
 import FlashcardsTab from "./study/FlashcardsTab";
 import QuizTab from "./study/QuizTab";
-import DocumentAiChat from "./ai/DocumentAiChat";
+import DocumentAiChat, { StudyAiHeader } from "./ai/DocumentAiChat";
 
 import { parseFlashcards, parseQuiz, payloadOf, type SummaryContent } from "./study/payload";
 
@@ -53,10 +54,18 @@ function SignInPanel({ label }: { label: string }) {
 
 export default function AiStudyTools({
     documentId,
+    documentTitle,
+    pageCount,
     summary,
     embedded = false,
+    panelAction,
+    renderCommunityAction,
 }: {
     documentId: number;
+    documentTitle?: string;
+    pageCount?: number | null;
+    panelAction?: ReactNode;
+    renderCommunityAction?: (question: string) => ReactNode;
     /**
      * Extracted server-side from the document page's existing embed, so the text
      * arrives in the server-rendered HTML.
@@ -271,14 +280,25 @@ export default function AiStudyTools({
             className={embedded ? "h-full min-w-0" : "h-[85dvh] min-w-0 rounded-xl border border-border bg-surface"}
         >
             {status?.chat || status?.tutor ? (
-                <DocumentAiChat documentId={documentId} status={status}>
+                <DocumentAiChat
+                    documentId={documentId}
+                    documentTitle={documentTitle}
+                    pageCount={pageCount}
+                    keyPoints={summary?.keyPoints}
+                    panelAction={panelAction}
+                    renderCommunityAction={renderCommunityAction}
+                    status={status}
+                >
                     {materials}
                 </DocumentAiChat>
             ) : (
-                <div className="h-full overflow-y-auto p-3">
-                    {materials}
-                    {(!status || probing) && <SkeletonBlock className="mt-3 h-20" />}
-                    {status && !probing && !materials && <p className="text-sm text-muted">Study AI is unavailable for this file.</p>}
+                <div className="flex h-full flex-col">
+                    <StudyAiHeader>{panelAction}</StudyAiHeader>
+                    <div className="min-h-0 flex-1 overflow-y-auto p-3">
+                        {materials}
+                        {(!status || probing) && <SkeletonBlock className="mt-3 h-20" />}
+                        {status && !probing && !materials && <p className="text-sm text-muted">Study AI is unavailable for this file.</p>}
+                    </div>
                 </div>
             )}
         </section>

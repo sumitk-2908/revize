@@ -10,7 +10,7 @@ import { notFound } from "next/navigation";
 export async function generateMetadata({ params }: { params: Promise<{ subjectSlug: string }> }): Promise<Metadata> {
   const { subjectSlug } = await params;
   const displayTitle = normalizeTitle(subjectSlug.replace(/-/g, " "));
-  const description = `Modules, notes, and previous year questions for ${displayTitle}.`;
+  const description = `Study resources and community discussions for ${displayTitle}.`;
 
   return {
     title: displayTitle,
@@ -37,15 +37,11 @@ async function SubjectTabsFetcher({ subjectSlug }: { subjectSlug: string }) {
     notFound();
   }
 
-  let modules: any[] = [];
-  let moduleCounts: Record<number, number> = {};
-
-  if (dbSubject && !dbSubject.is_non_module) {
-    modules = await getCachedModules(dbSubject.id);
-    moduleCounts = await getCachedModuleCounts(dbSubject.name);
-  }
-
-  const branches = await getCachedBranches();
+  const [modules, moduleCounts, branches] = await Promise.all([
+    dbSubject.is_non_module ? [] : getCachedModules(dbSubject.id),
+    dbSubject.is_non_module ? {} : getCachedModuleCounts(dbSubject.name),
+    getCachedBranches(),
+  ]);
   const offerings = [...(dbSubject.subject_offerings || [])]
     .sort((a, b) => a.year - b.year || (a.branch_id ?? -1) - (b.branch_id ?? -1));
 

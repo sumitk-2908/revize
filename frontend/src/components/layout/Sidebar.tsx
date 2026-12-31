@@ -1,31 +1,50 @@
 "use client";
 
 import Link from "next/link";
-import { Home, Inbox, Clock, Bookmark, Upload, ClipboardList, BarChart2 } from "lucide-react";
+import { Home, Inbox, Clock, Bookmark, Upload, ClipboardList, BarChart2, MessagesSquare, type LucideIcon } from "lucide-react";
 import { useSidebar } from "@/app/context/SidebarContext";
 import { useAuth } from "@/app/context/AuthContext";
 import ProfileSidebarCard from "@/components/profile/ProfileSidebarCard";
+
+function SidebarIcon({ icon: Icon, className = "text-subtle" }: { icon: LucideIcon; className?: string }) {
+  return (
+    <span className="flex w-14 shrink-0 items-center justify-center">
+      <Icon size={16} strokeWidth={1.5} aria-hidden="true" className={className} />
+    </span>
+  );
+}
 
 export const SidebarNavigation = () => {
   const { sidebarCollapsed, pathname, pendingCount } = useSidebar();
   const { isAdmin, isStudent, openAuthPrompt } = useAuth();
 
-  const rowBase = "motion-hover motion-active flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-sm font-medium";
+  const rowBase = "motion-hover motion-active flex h-9 w-full items-center rounded-lg text-sm font-medium";
   const activeClass = "bg-accent text-foreground";
   const idleClass = "text-muted hover:bg-surface-hover hover:text-foreground";
 
   return (
     <div className="flex-1 space-y-6">
       <div>
-        {!sidebarCollapsed && <p className="px-2.5 pb-2 text-xs font-medium text-subtle">Browse</p>}
+        {!sidebarCollapsed && <p className="px-5 pb-2 text-xs font-medium text-subtle">Browse</p>}
         <div className="space-y-1">
           <Link
             href="/"
             title={sidebarCollapsed ? "Subjects" : undefined}
+            aria-current={pathname === "/" ? "page" : undefined}
             className={`${rowBase} ${pathname === "/" ? activeClass : idleClass}`}
           >
-            <Home size={16} strokeWidth={1.5} aria-hidden="true" className={pathname === "/" ? "text-foreground" : "text-subtle"} />
+            <SidebarIcon icon={Home} className={pathname === "/" ? "text-foreground" : undefined} />
             {!sidebarCollapsed && <span className="truncate">Subjects</span>}
+          </Link>
+
+          <Link
+            href="/discussions"
+            title={sidebarCollapsed ? "Discussions" : undefined}
+            aria-current={pathname === "/discussions" ? "page" : undefined}
+            className={`${rowBase} ${pathname === "/discussions" ? activeClass : idleClass}`}
+          >
+            <SidebarIcon icon={MessagesSquare} className={pathname === "/discussions" ? "text-foreground" : undefined} />
+            {!sidebarCollapsed && <span className="truncate">Discussions</span>}
           </Link>
 
           {isAdmin && (
@@ -34,10 +53,10 @@ export const SidebarNavigation = () => {
               title={sidebarCollapsed ? "Approval inbox" : undefined}
               className={`${rowBase} ${pathname === "/subject/admin/inbox" ? activeClass : idleClass}`}
             >
-              <Inbox size={16} strokeWidth={1.5} aria-hidden="true" className={pathname === "/subject/admin/inbox" ? "text-foreground" : "text-subtle"} />
+              <SidebarIcon icon={Inbox} className={pathname === "/subject/admin/inbox" ? "text-foreground" : undefined} />
               {!sidebarCollapsed && <span className="flex-1 truncate">Approval inbox</span>}
               {!sidebarCollapsed && pendingCount > 0 && (
-                <span className="font-mono text-xs text-ribbon-text tabular-nums">{pendingCount}</span>
+                <span className="ml-2 pr-2 font-mono text-xs text-ribbon-text tabular-nums">{pendingCount}</span>
               )}
             </Link>
           )}
@@ -45,7 +64,7 @@ export const SidebarNavigation = () => {
       </div>
 
       <div>
-        {!sidebarCollapsed && <p className="px-2.5 pb-2 text-xs font-medium text-subtle">Library</p>}
+        {!sidebarCollapsed && <p className="px-5 pb-2 text-xs font-medium text-subtle">Library</p>}
         <div className="space-y-1">
           {(isAdmin || isStudent) ? (
             <Link
@@ -53,7 +72,7 @@ export const SidebarNavigation = () => {
               title={sidebarCollapsed ? "Continue studying" : undefined}
               className={`${rowBase} ${pathname === "/continue-studying" ? activeClass : idleClass}`}
             >
-              <Clock size={16} strokeWidth={1.5} aria-hidden="true" className={pathname === "/continue-studying" ? "text-foreground" : "text-subtle"} />
+              <SidebarIcon icon={Clock} className={pathname === "/continue-studying" ? "text-foreground" : undefined} />
               {!sidebarCollapsed && <span className="truncate">Continue studying</span>}
             </Link>
           ) : (
@@ -63,7 +82,7 @@ export const SidebarNavigation = () => {
               onClick={() => openAuthPrompt("continueStudying")}
               className={`${rowBase} ${idleClass}`}
             >
-              <Clock size={16} strokeWidth={1.5} aria-hidden="true" className="text-subtle" />
+              <SidebarIcon icon={Clock} />
               {!sidebarCollapsed && <span className="truncate">Continue studying</span>}
             </button>
           )}
@@ -74,12 +93,7 @@ export const SidebarNavigation = () => {
               title={sidebarCollapsed ? "Bookmarks" : undefined}
               className={`${rowBase} ${pathname === "/bookmarks" ? activeClass : idleClass}`}
             >
-              <Bookmark
-                size={16}
-                strokeWidth={1.5}
-                aria-hidden="true"
-                className={pathname === "/bookmarks" ? "fill-ribbon text-ribbon" : "text-subtle"}
-              />
+              <SidebarIcon icon={Bookmark} className={pathname === "/bookmarks" ? "fill-ribbon text-ribbon" : undefined} />
               {!sidebarCollapsed && <span className="truncate">Bookmarks</span>}
             </Link>
           ) : (
@@ -89,7 +103,7 @@ export const SidebarNavigation = () => {
               onClick={() => openAuthPrompt("sidebarBookmark")}
               className={`${rowBase} ${idleClass}`}
             >
-              <Bookmark size={16} strokeWidth={1.5} aria-hidden="true" className="text-subtle" />
+              <SidebarIcon icon={Bookmark} />
               {!sidebarCollapsed && <span className="truncate">Bookmarks</span>}
             </button>
           )}
@@ -99,7 +113,7 @@ export const SidebarNavigation = () => {
             title={sidebarCollapsed ? "Recent uploads" : undefined}
             className={`${rowBase} ${pathname === "/recent-uploads" ? activeClass : idleClass}`}
           >
-            <Upload size={16} strokeWidth={1.5} aria-hidden="true" className={pathname === "/recent-uploads" ? "text-foreground" : "text-subtle"} />
+            <SidebarIcon icon={Upload} className={pathname === "/recent-uploads" ? "text-foreground" : undefined} />
             {!sidebarCollapsed && <span className="truncate">Recent uploads</span>}
           </Link>
 
@@ -109,7 +123,7 @@ export const SidebarNavigation = () => {
             title={sidebarCollapsed ? "Requests" : undefined}
             className={`${rowBase} ${pathname === "/requests" ? activeClass : idleClass}`}
           >
-            <ClipboardList size={16} strokeWidth={1.5} aria-hidden="true" className={pathname === "/requests" ? "text-foreground" : "text-subtle"} />
+            <SidebarIcon icon={ClipboardList} className={pathname === "/requests" ? "text-foreground" : undefined} />
             {!sidebarCollapsed && <span className="truncate">Requests</span>}
           </Link>
         </div>
@@ -121,7 +135,7 @@ export const SidebarNavigation = () => {
           title={sidebarCollapsed ? "Analytics" : undefined}
           className={`${rowBase} ${pathname === "/analytics" ? activeClass : idleClass}`}
         >
-          <BarChart2 size={16} strokeWidth={1.5} aria-hidden="true" className={pathname === "/analytics" ? "text-foreground" : "text-subtle"} />
+          <SidebarIcon icon={BarChart2} className={pathname === "/analytics" ? "text-foreground" : undefined} />
           {!sidebarCollapsed && <span className="truncate">Analytics</span>}
         </Link>
       </div>
@@ -149,7 +163,7 @@ export const SidebarFooter = () => {
   }
 
   return (
-    <div className="mt-auto flex flex-col pt-4">
+    <div className="mt-auto flex flex-col pt-4 pl-4">
       {(isAdmin || isStudent) && (
         <ProfileSidebarCard userName={uploadedBy || (isAdmin ? "Admin" : "Student")} role={roleDisplay} isAdmin={isAdmin} />
       )}
@@ -165,8 +179,8 @@ export const Sidebar = () => {
   const { sidebarCollapsed } = useSidebar();
 
   return (
-    <aside aria-label="Main Desktop Navigation" className={`motion-sidebar sticky top-[60px] hidden h-[calc(100vh-60px)] shrink-0 flex-col overflow-hidden border-r border-border bg-background lg:flex ${sidebarCollapsed ? "w-16" : "w-[240px]"}`}>
-      <div className={`sidebar-scroll flex min-h-0 flex-1 flex-col overflow-y-auto py-5 ${sidebarCollapsed ? "px-2" : "px-4"}`}>
+    <aside aria-label="Main Desktop Navigation" className={`motion-sidebar sticky top-[60px] hidden h-[calc(100vh-60px)] shrink-0 flex-col overflow-hidden bg-background after:pointer-events-none after:absolute after:inset-y-0 after:right-0 after:w-px after:bg-border lg:flex ${sidebarCollapsed ? "w-14" : "w-[240px]"}`}>
+      <div className={`flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto py-5 ${sidebarCollapsed ? "scrollbar-none" : "sidebar-scroll pr-4"}`}>
         <SidebarNavigation />
         <SidebarFooter />
       </div>

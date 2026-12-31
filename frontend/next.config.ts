@@ -17,7 +17,8 @@ const withPWA = withPWAInit({
     runtimeCaching: [
       {
         // Apply before the default same-origin API and cross-origin GET caches.
-        urlPattern: ({ url }) => url.pathname.includes("/api/v1/ai/"),
+        urlPattern: ({ url }) => url.pathname.includes("/api/v1/ai/") ||
+          url.pathname.startsWith("/rest/v1/discussion_"),
         handler: "NetworkOnly",
       },
     ],

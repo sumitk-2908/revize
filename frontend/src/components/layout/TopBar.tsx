@@ -161,11 +161,13 @@ export const TopBar = () => {
 
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-surface">
-      <div className="flex min-h-14 w-full items-center gap-2 px-3 py-2 md:min-h-[60px] md:gap-4 md:px-6 md:py-0">
+      <div className="flex min-h-14 w-full items-center gap-2 py-2 pr-3 pl-0 md:min-h-[60px] md:gap-4 md:py-0 md:pr-6">
 
         <div className="flex shrink-0 items-center">
-          <Link href="/" aria-label="Revize home" className="flex items-center gap-2.5 rounded-lg p-0.5 lg:hidden">
-            <span className="flex size-9 shrink-0 overflow-hidden rounded-lg border border-border">{headerMark}</span>
+          <Link href="/" aria-label="Revize home" className="flex items-center rounded-lg lg:hidden">
+            <span className="flex w-14 shrink-0 items-center justify-center">
+              <span className="flex size-9 overflow-hidden rounded-lg border border-border">{headerMark}</span>
+            </span>
             <span className="hidden w-28 sm:block md:w-30">{headerWordmark}</span>
           </Link>
           <button
@@ -173,12 +175,14 @@ export const TopBar = () => {
             aria-label={sidebarCollapsed ? "Open sidebar" : "Close sidebar"}
             title={sidebarCollapsed ? "Open sidebar" : "Close sidebar"}
             onClick={() => setSidebarCollapsed(!sidebarCollapsed)}
-            className="group hidden items-center gap-2.5 rounded-lg p-0.5 text-left lg:flex"
+            className="group hidden items-center rounded-lg text-left lg:flex"
           >
-            <span className="relative flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-border">
-              {headerMark}
-              <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-surface-hover text-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100">
-                {sidebarCollapsed ? <PanelLeft size={18} strokeWidth={1.5} /> : <PanelLeftClose size={18} strokeWidth={1.5} />}
+            <span className="flex w-14 shrink-0 items-center justify-center">
+              <span className="relative flex size-9 items-center justify-center overflow-hidden rounded-lg border border-border">
+                {headerMark}
+                <span className="absolute inset-0 flex items-center justify-center rounded-lg bg-surface-hover text-foreground opacity-0 transition-opacity duration-150 group-hover:opacity-100">
+                  {sidebarCollapsed ? <PanelLeft size={18} strokeWidth={1.5} /> : <PanelLeftClose size={18} strokeWidth={1.5} />}
+                </span>
               </span>
             </span>
             <span className="relative h-9 w-30 leading-none">

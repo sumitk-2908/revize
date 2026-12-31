@@ -1582,6 +1582,8 @@ export type Database = {
       }
     }
     Views: {
+      discussion_thread_list: { Row: import("./discussion-types").Thread; Relationships: [] }
+      discussion_reply_list: { Row: import("./discussion-types").Reply; Relationships: [] }
       weekly_trending_documents: {
         Row: {
           all_time_view_count: number | null
@@ -1611,7 +1613,7 @@ export type Database = {
         Relationships: []
       }
     }
-    Functions: {
+    Functions: import("./discussion-types").DiscussionFunctions & {
       ai_chat: { Args: { p_data: Json; p_op: string }; Returns: Json }
       ai_transition: { Args: { p_data: Json; p_op: string }; Returns: Json }
       ai_tutor_practice: {
