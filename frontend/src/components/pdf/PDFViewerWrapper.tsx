@@ -19,13 +19,19 @@ const PDFViewerClient = dynamic(() => import("./PDFViewerClient"), {
   ),
 });
 
-export default function PDFViewerWrapper({ documentMeta }: { documentMeta: any }) {
+export default function PDFViewerWrapper({
+  documentMeta,
+  className,
+}: {
+  documentMeta: any;
+  className?: string;
+}) {
   return (
     <ErrorBoundary
       title="Document viewer could not load"
       message="The document viewer ran into a problem. Try refreshing, or open the file in a new tab."
     >
-      <PDFViewerClient documentMeta={documentMeta} />
+      <PDFViewerClient documentMeta={documentMeta} className={className} />
     </ErrorBoundary>
   );
 }

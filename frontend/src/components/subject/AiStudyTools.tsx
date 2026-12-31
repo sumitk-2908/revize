@@ -76,6 +76,7 @@ function SignInPanel({ label }: { label: string }) {
 export default function AiStudyTools({
     documentId,
     summary,
+    embedded = false,
 }: {
     documentId: number;
     /**
@@ -83,6 +84,8 @@ export default function AiStudyTools({
      * arrives in the server-rendered HTML.
      */
     summary: SummaryContent | null;
+    /** Renders without outer card chrome when placed inside a split-pane or sheet. */
+    embedded?: boolean;
 }) {
     const { isStudent, isAdmin } = useAuth();
     const signedIn = isStudent || isAdmin;
@@ -310,14 +313,17 @@ export default function AiStudyTools({
 
     return (
         <section
-            className="w-full rounded-xl border border-border bg-surface p-5 sm:p-6"
-            aria-labelledby="ai-study-tools-heading"
+            className={embedded ? "w-full min-w-0" : "w-full rounded-xl border border-border bg-surface p-5 sm:p-6"}
+            aria-labelledby={embedded ? undefined : "ai-study-tools-heading"}
+            aria-label={embedded ? "Study tools" : undefined}
         >
             <div className="min-w-0">
-                <h2 id="ai-study-tools-heading" className="text-xl font-medium text-foreground">
-                    Study tools
-                </h2>
-                <p className="mt-1 text-base text-muted">
+                {!embedded && (
+                    <h2 id="ai-study-tools-heading" className="text-xl font-medium text-foreground">
+                        Study tools
+                    </h2>
+                )}
+                <p className={`${embedded ? "text-sm" : "mt-1 text-base"} text-muted`}>
                     {activeTab === "ask" && shellVisible
                         ? "Ask questions and inspect the passages behind each answer."
                         : activeTab === "tutor" && shellVisible
@@ -330,9 +336,9 @@ export default function AiStudyTools({
 
             {(showGenerate || (!shellVisible && (assistantTab || probing))) && (
                 <>
-                    <div className="mt-5 flex flex-wrap gap-2" aria-live="polite">
+                    <div className={`${embedded ? "mt-3" : "mt-5"} flex flex-wrap gap-2`} aria-live="polite">
                         {generating ? (
-                            <div className="flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/5 px-3 py-2 text-sm font-bold text-primary">
+                            <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-hover px-3 py-2 text-xs font-medium text-foreground">
                                 <InlineSpinner label="Generating study tools" size={14} />
                                 <span>{stage ?? STAGES[0]}</span>
                             </div>
@@ -340,7 +346,7 @@ export default function AiStudyTools({
                             <button
                                 type="button"
                                 onClick={handleGenerate}
-                                className="motion-hover motion-active flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+                                className="motion-hover motion-active flex items-center gap-2 rounded-lg bg-primary px-3.5 py-2 text-xs font-medium text-primary-foreground hover:opacity-90 sm:text-sm"
                             >
                                 Open study tools
                             </button>
@@ -349,24 +355,24 @@ export default function AiStudyTools({
                             <button
                                 type="button"
                                 onClick={() => openAssistant("ask")}
-                                className="motion-hover motion-active flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-bold text-foreground hover:bg-surface-hover"
+                                className="motion-hover motion-active flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-surface-hover sm:text-sm"
                             >
-                                <MessageCircle size={14} aria-hidden="true" /> Ask about this document
+                                <MessageCircle size={14} strokeWidth={1.5} aria-hidden="true" /> Ask about this document
                             </button>
                         )}
                         {tutorEnabled && !shellVisible && (
                             <button
                                 type="button"
                                 onClick={() => openAssistant("tutor")}
-                                className="motion-hover motion-active flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-sm font-bold text-foreground hover:bg-surface-hover"
+                                className="motion-hover motion-active flex items-center gap-2 rounded-lg border border-border px-3 py-2 text-xs font-medium text-foreground hover:bg-surface-hover sm:text-sm"
                             >
-                                <GraduationCap size={14} aria-hidden="true" /> Open Tutor Lab
+                                <GraduationCap size={14} strokeWidth={1.5} aria-hidden="true" /> Open Tutor Lab
                             </button>
                         )}
                         {probing && <SkeletonBlock className="h-9 w-40" />}
                     </div>
 
-                    {error && <p className="mt-3 text-base font-semibold text-destructive">{error}</p>}
+                    {error && <p className="mt-3 text-sm font-medium text-destructive">{error}</p>}
                 </>
             )}
 
@@ -375,7 +381,7 @@ export default function AiStudyTools({
               server-rendered summary text is in the HTML and stays indexable.
             */}
             {tabs.length > 0 && (
-                <div hidden={!shellVisible} className="mt-5">
+                <div hidden={!shellVisible} className={embedded ? "mt-3" : "mt-5"}>
                     <StudyPanelShell
                         tabs={tabs}
                         value={activeTab}

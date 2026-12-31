@@ -8,10 +8,13 @@ import { useSubjects, useBranches } from "@/app/hooks/useSubjects";
 import { ACADEMIC_YEARS, getYearLabel } from "@/app/lib/subject-config";
 import { useRouter, useSearchParams } from "next/navigation";
 import { dispatchToast } from "@/app/lib/toast";
+import { useAuth } from "@/app/context/AuthContext";
+import { getUserInitials } from "@/components/layout/utils";
 
 export default function ProfileHeader({ user, streak }: { user: any, streak?: any }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { isAdmin, uploadedBy } = useAuth();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const { data: subjects = [] } = useSubjects();
@@ -31,8 +34,13 @@ export default function ProfileHeader({ user, streak }: { user: any, streak?: an
   // Refs for Focus Management
   const modalRef = useRef<HTMLDivElement>(null);
   const editButtonRef = useRef<HTMLButtonElement>(null);
+  const wasModalOpenRef = useRef(false);
 
-  const getInitials = (fName: string) => fName === "Student" ? "ST" : (fName.substring(0, 2).toUpperCase() || "ST");
+  const displayName = fullName && fullName !== "Student"
+    ? fullName
+    : uploadedBy || (isAdmin ? "Admin" : "Student");
+  const roleLabel = isAdmin ? "Administrator" : "Student account";
+  const initials = getUserInitials(displayName, isAdmin);
   const currentStreak = streak?.current_streak || 0;
 
   useEffect(() => {
@@ -73,8 +81,13 @@ export default function ProfileHeader({ user, streak }: { user: any, streak?: an
 
   // Focus Trap and Accessibility Keyboard Listeners
   useEffect(() => {
+    const wasOpen = wasModalOpenRef.current;
+    wasModalOpenRef.current = isEditModalOpen;
+
     if (!isEditModalOpen) {
-      editButtonRef.current?.focus();
+      if (wasOpen) {
+        editButtonRef.current?.focus();
+      }
       return;
     }
 
@@ -166,16 +179,16 @@ export default function ProfileHeader({ user, streak }: { user: any, streak?: an
       <div className="mb-4 rounded-xl border border-border bg-surface p-5">
         <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:items-start sm:gap-5 sm:text-left">
           {avatarUrl ? (
-            <img src={avatarUrl} alt={fullName || "Student"} className="size-20 shrink-0 rounded-full object-cover sm:size-14" />
+            <img src={avatarUrl} alt={displayName} className="size-20 shrink-0 rounded-full object-cover sm:size-14" />
           ) : (
             <div className="flex size-20 shrink-0 items-center justify-center rounded-full bg-primary text-xl font-medium text-primary-foreground sm:size-14">
-              {getInitials(fullName || "Student")}
+              {initials}
             </div>
           )}
 
           <div className="flex w-full min-w-0 flex-1 flex-col items-center sm:items-start">
             <div className="mb-1 flex flex-col items-center gap-2 sm:mb-0.5 sm:flex-row sm:gap-3">
-              <h1 className="text-2xl font-medium text-foreground">{fullName || "Student"}</h1>
+              <h2 className="text-2xl font-medium text-foreground">{displayName}</h2>
               {currentStreak > 0 && (
                 <div className="inline-flex items-center gap-1.5 font-mono text-xs font-medium text-ribbon-text tabular-nums">
                   <span className="size-1.5 rounded-full bg-ribbon" aria-hidden="true" />
@@ -187,7 +200,7 @@ export default function ProfileHeader({ user, streak }: { user: any, streak?: an
             <p className="mb-2.5 text-sm text-muted">{email}</p>
             <div className="flex flex-wrap justify-center gap-3 text-sm text-subtle sm:justify-start sm:gap-4">
               <span className="flex items-center gap-1.5"><GraduationCap size={14} strokeWidth={1.5} aria-hidden="true" /> {[branches.find(b => b.id === branchId)?.code, getYearLabel(year)].filter(Boolean).join(" · ") || "Revize"}</span>
-              <span className="flex items-center gap-1.5"><BookOpen size={14} strokeWidth={1.5} aria-hidden="true" /> Student account</span>
+              <span className="flex items-center gap-1.5"><BookOpen size={14} strokeWidth={1.5} aria-hidden="true" /> {roleLabel}</span>
             </div>
           </div>
           <button

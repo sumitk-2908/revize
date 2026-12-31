@@ -32,7 +32,9 @@ test("published summary remains in HTML and hidden chat makes no private request
   expect(reads).toBe(0);
   await page.getByText("Ask about this document", { exact: true }).click();
   await expect(page.getByRole("textbox")).toBeVisible();
+  await page.getByRole("button", { name: "Data retention and privacy details" }).click();
   await expect(page.getByText(/Sarvam AI processes your question/)).toBeVisible();
+  await expect(page.getByText(/30 days of inactivity/)).toBeVisible();
   await expect.poll(() => reads).toBeGreaterThan(0);
 });
 
@@ -44,7 +46,7 @@ test("Ask works without persistent browser storage", async ({ page }) => {
   });
   await page.reload();
   await page.getByText("Alice").click();
-  await expect(page.getByText("4 of 5 questions remaining")).toBeVisible();
+  await expect(page.getByText("4/5 left", { exact: true })).toBeVisible();
 });
 
 test("no automatic generation, linked evidence, deletion and account isolation", async ({ page }) => {
@@ -58,7 +60,11 @@ test("no automatic generation, linked evidence, deletion and account isolation",
     ].join("\n\n") + "\n\n" });
   });
   await page.getByText("Alice").click();
-  await expect(page.getByText("4 of 5 questions remaining")).toBeVisible();
+  await expect(page.getByText("4/5 left", { exact: true })).toBeVisible();
+  await expect(page.getByText("No saved chats yet.")).toBeHidden();
+  await page.getByRole("button", { name: "Saved chat history" }).click();
+  await expect(page.getByText("No saved chats yet.")).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.getByRole("tab")).toHaveCount(1);
   expect(calls).toBe(0);
   await page.getByLabel("Question", { exact: true }).fill("Explain this");
@@ -67,8 +73,8 @@ test("no automatic generation, linked evidence, deletion and account isolation",
   await expect(page.getByText("Evidence here")).toBeVisible();
   await expect(page.getByText("[9]")).toHaveCount(0);
   await page.route("**/chat/sessions/s", route => route.fulfill({ status: 204 }));
-  page.once("dialog", dialog => dialog.accept());
-  await page.getByText("Delete chat").click();
+  await page.getByRole("button", { name: "Delete chat" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete chat" }).click();
   await expect(page.getByText("Chat deleted.")).toBeVisible();
   await expect(page.getByText("Explain this")).toHaveCount(0);
   await page.getByRole("textbox").fill("Private draft");

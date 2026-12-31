@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation";
 import { ChevronRight, Home } from "lucide-react";
 import { normalizeTitle } from "@/app/lib/subject-config";
 
-export default function Breadcrumb() {
+export default function Breadcrumb({ className = "" }: { className?: string }) {
   const pathname = usePathname();
 
   if (!pathname || pathname === "/") return null;
@@ -21,7 +21,7 @@ export default function Breadcrumb() {
   }).filter(crumb => !crumb.isSubject);
 
   return (
-    <nav aria-label="breadcrumb" className="mb-6 flex w-full overflow-x-auto py-2">
+    <nav aria-label="breadcrumb" className={`mb-6 flex w-full overflow-x-auto py-2 ${className}`}>
       <ol className="flex items-center gap-1.5 whitespace-nowrap text-sm text-muted">
         <li>
           <Link href="/" className="motion-hover flex items-center gap-1.5 rounded-md px-2 py-1 font-medium hover:bg-surface-hover hover:text-foreground">

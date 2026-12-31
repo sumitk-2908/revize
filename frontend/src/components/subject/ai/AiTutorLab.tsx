@@ -16,13 +16,15 @@ import {
     type TutorLevel,
     type TutorPracticeSet,
 } from "@/app/lib/api/ai-assistant";
+import { InfoDisclosure } from "./InfoDisclosure";
 import { useAiAccount, type AiAccount } from "./useAiAccount";
 
-const INPUT = "block w-full min-w-0 rounded-xl border border-border bg-background px-3 py-2 text-base";
-const BUTTON = "rounded-lg border border-border px-3 py-2 text-sm font-semibold hover:bg-surface-hover disabled:opacity-50";
-const PRIMARY = "rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground hover:opacity-90 disabled:opacity-50";
-const RESULT = "space-y-3 break-words rounded-xl border border-border p-4";
-const TRIGGER = "rounded-lg px-3 py-2 text-sm font-semibold text-muted data-[state=active]:bg-background data-[state=active]:text-primary";
+const INPUT = "motion-focus block w-full min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary";
+const SELECT = `${INPUT} max-w-xs`;
+const BUTTON = "motion-hover motion-active inline-flex h-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface px-3 text-xs font-medium text-foreground outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50";
+const PRIMARY = "motion-hover motion-active inline-flex h-8 shrink-0 items-center justify-center rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50";
+const RESULT = "space-y-3 break-words rounded-xl border border-border p-4 text-sm";
+const TRIGGER = "motion-hover rounded-md px-3 py-1.5 text-xs font-medium text-muted outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-surface-hover data-[state=active]:bg-surface data-[state=active]:text-foreground";
 type Mode = "explain" | "practice" | "grade";
 
 function errorMessage(error: unknown, fromPractice: boolean) {
@@ -254,15 +256,26 @@ function TutorWorkspace({ documentId, account, grading, sarvamTasks, onSignIn }:
         );
     }
 
+    const activeProvider = sarvamTasks.includes(`tutor_${mode}`) ? "Sarvam AI" : "Groq";
+
     return (
-        <Tabs.Root value={mode} onValueChange={(value) => changeMode(value as Mode)} className="min-w-0 space-y-4">
-            <Tabs.List aria-label="Tutor Lab activities" className="flex flex-wrap gap-1 rounded-xl border border-border bg-surface-hover p-1">
+        <Tabs.Root value={mode} onValueChange={(value) => changeMode(value as Mode)} className="min-w-0 space-y-3">
+            <Tabs.List aria-label="Tutor Lab activities" className="inline-flex flex-wrap gap-1 rounded-lg border border-border bg-surface-hover p-1">
                 <Tabs.Trigger value="explain" className={TRIGGER}>Explain</Tabs.Trigger>
                 <Tabs.Trigger value="practice" className={TRIGGER}>Practice</Tabs.Trigger>
                 {grading && <Tabs.Trigger value="grade" className={TRIGGER}>Grade</Tabs.Trigger>}
             </Tabs.List>
-            <p className="text-sm text-muted">{sarvamTasks.includes(`tutor_${mode}`) ? "Sarvam AI" : "Groq"} processes the document title, selected passages and the information you submit. Submissions and feedback are temporary. Generated practice prompts and rubrics are available for grading for up to 30 minutes.</p>
-            {remaining !== null && <p className="text-sm text-muted">AI requests remaining today: {remaining}</p>}
+            <div className="relative flex items-center justify-between gap-2">
+                <div className="flex min-w-0 items-center gap-1.5 text-xs text-subtle">
+                    <span className="truncate">{activeProvider} processes excerpts temporarily</span>
+                    <InfoDisclosure
+                        label="Tutor Lab privacy and retention details"
+                        content={`${activeProvider} processes the document title, selected passages and the information you submit. Submissions and feedback are temporary. Generated practice prompts and rubrics are available for grading for up to 30 minutes.`}
+                        side="bottom"
+                    />
+                </div>
+                {remaining !== null && <p className="shrink-0 font-mono text-xs text-subtle tabular-nums">{remaining} left</p>}
+            </div>
             {(busy || notice) && <p role="status" className="text-sm font-semibold">{busy ? "Working on your request…" : notice}</p>}
             {expiredSignIn && <button type="button" className={BUTTON} onClick={onSignIn}>Sign in</button>}
             <Tabs.Content value="explain" className="min-w-0 space-y-4">
@@ -278,7 +291,7 @@ function TutorWorkspace({ documentId, account, grading, sarvamTasks, onSignIn }:
                             <textarea required maxLength={2000} rows={3} className={INPUT} value={concept} onChange={(event) => setConcept(event.target.value)} />
                         </Field>
                         <Field label="Explanation level">
-                            <select className={INPUT} value={level} onChange={(event) => setLevel(event.target.value as TutorLevel)}>
+                            <select className={SELECT} value={level} onChange={(event) => setLevel(event.target.value as TutorLevel)}>
                                 <option value="eli5">Simple</option>
                                 <option value="undergrad">Undergraduate</option>
                                 <option value="exam_prep">Exam preparation</option>
@@ -317,20 +330,20 @@ function TutorWorkspace({ documentId, account, grading, sarvamTasks, onSignIn }:
                             <input maxLength={256} className={INPUT} value={topic} onChange={(event) => setTopic(event.target.value)} />
                         </Field>
                         <Field label="Difficulty">
-                            <select className={INPUT} value={difficulty} onChange={(event) => setDifficulty(event.target.value as TutorDifficulty)}>
+                            <select className={SELECT} value={difficulty} onChange={(event) => setDifficulty(event.target.value as TutorDifficulty)}>
                                 <option value="easy">Easy</option>
                                 <option value="medium">Medium</option>
                                 <option value="hard">Hard</option>
                             </select>
                         </Field>
-                        <div className="grid gap-3 sm:grid-cols-2">
+                        <div className="grid max-w-xs gap-3 sm:grid-cols-2">
                             <Field label="Multiple-choice questions">
-                                <select className={INPUT} value={mcqCount} onChange={(event) => setMcqCount(Number(event.target.value))}>
+                                <select className={SELECT} value={mcqCount} onChange={(event) => setMcqCount(Number(event.target.value))}>
                                     {[0, 1, 2, 3, 4, 5].map((count) => <option key={count}>{count}</option>)}
                                 </select>
                             </Field>
                             <Field label="Short-answer questions">
-                                <select className={INPUT} value={shortCount} onChange={(event) => setShortCount(Number(event.target.value))}>
+                                <select className={SELECT} value={shortCount} onChange={(event) => setShortCount(Number(event.target.value))}>
                                     {[0, 1, 2, 3].map((count) => <option key={count}>{count}</option>)}
                                 </select>
                             </Field>

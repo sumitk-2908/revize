@@ -47,12 +47,12 @@ export default function StudyPanelShell({
               `translateX(index * 100%)` of its own width, which is only exact
               while the columns tile the track edge to edge.
             */}
-            <div className="overflow-x-auto">
+            <div className="custom-scrollbar overflow-x-auto pb-0.5">
                 <Tabs.List
                     loop
                     aria-label="Study tools"
                     className="relative grid min-w-max rounded-lg border border-border bg-surface-hover p-1"
-                    style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(5rem, 1fr))` }}
+                    style={{ gridTemplateColumns: `repeat(${tabs.length}, minmax(4.25rem, 1fr))` }}
                 >
                     <span
                         aria-hidden="true"
@@ -68,10 +68,10 @@ export default function StudyPanelShell({
                             <Tabs.Trigger
                                 key={tab.value}
                                 value={tab.value}
-                                className="motion-hover relative z-10 flex flex-col items-center justify-center gap-1 rounded-md px-2.5 py-2 text-sm font-medium text-muted data-[state=active]:text-foreground sm:flex-row sm:gap-2"
+                                className="motion-hover relative z-10 flex items-center justify-center gap-1.5 rounded-md px-2.5 py-1.5 text-xs font-medium whitespace-nowrap text-muted outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-surface-hover data-[state=active]:text-foreground sm:text-sm"
                             >
                                 <Icon size={14} strokeWidth={1.5} aria-hidden="true" className="shrink-0" />
-                                <span className="truncate">{tab.label}</span>
+                                <span>{tab.label}</span>
                                 {tab.meta && (
                                     <span className="font-mono text-xs text-subtle tabular-nums">{tab.meta}</span>
                                 )}

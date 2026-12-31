@@ -1,13 +1,15 @@
 import Link from "next/link";
+import { getUserInitials } from "@/components/layout/utils";
 
 
 interface ProfileSidebarCardProps {
   userName: string;
   role: string;
+  isAdmin?: boolean;
 }
 
-export default function ProfileSidebarCard({ userName, role }: ProfileSidebarCardProps) {
-  const initials = userName === "Student" ? "ST" : (userName.substring(0, 2).toUpperCase() || "ST");
+export default function ProfileSidebarCard({ userName, role, isAdmin = false }: ProfileSidebarCardProps) {
+  const initials = getUserInitials(userName, isAdmin || role === "Administrator");
 
   return (
     <div className="animate-fade-up mt-auto pt-4 pb-2">

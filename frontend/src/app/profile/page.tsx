@@ -49,13 +49,13 @@ function ProfileContent() {
   if (!user) {
     return (
       <div className="mx-auto w-full max-w-4xl pb-12">
-        <div className="rounded-3xl border border-primary/20 bg-primary/5 p-8 shadow-sm">
+        <div className="rounded-2xl border border-border bg-surface p-8">
           <div className="flex items-start gap-4">
             <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
               <UserIcon size={24} />
             </div>
             <div className="min-w-0 flex-1">
-              <h1 className="text-2xl font-extrabold tracking-tight text-foreground">Open your profile</h1>
+              <h1 className="font-display text-3xl font-normal tracking-[-0.02em] text-foreground">Open your profile</h1>
               <p className="mt-2 max-w-2xl text-sm leading-6 font-medium text-muted">
                 Sign in to see your bookmarks, study streak, contribution history, and activity in one place.
               </p>
@@ -103,8 +103,8 @@ function ProfileContent() {
 
   return (
     <div className="mx-auto w-full max-w-4xl pb-12">
-      <h1 className="mb-6 hidden text-2xl font-extrabold tracking-tight text-foreground sm:block">
-        Student Profile
+      <h1 className="mb-5 font-display text-3xl font-normal tracking-[-0.02em] text-foreground sm:text-4xl">
+        Profile
       </h1>
 
       <ProfileHeader user={user} streak={streak} />

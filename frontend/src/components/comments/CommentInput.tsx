@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { Eye, EyeOff, Loader2, Send, AtSign } from "lucide-react";
 import { searchUsersForMention } from "@/app/lib/api/comments";
+import { InfoDisclosure } from "@/components/subject/ai/InfoDisclosure";
 import { MarkdownPreview } from "./MarkdownPreview";
 
 interface CommentInputProps {
@@ -30,6 +31,13 @@ export const CommentInput = ({ documentId, parentId, onSubmit, placeholder = "Ad
     const saved = localStorage.getItem(draftKey);
     if (saved) setContent(saved);
   }, [draftKey]);
+
+  useEffect(() => {
+    const textarea = textareaRef.current;
+    if (!textarea || isPreview) return;
+    textarea.style.height = "auto";
+    textarea.style.height = `${Math.min(Math.max(textarea.scrollHeight, 72), 220)}px`;
+  }, [content, isPreview]);
 
   useEffect(() => {
     if (mentionQuery === null) {
@@ -93,33 +101,37 @@ export const CommentInput = ({ documentId, parentId, onSubmit, placeholder = "Ad
 
   return (
     <form onSubmit={handleSubmit} className="relative flex w-full flex-col gap-2">
-      <div className="overflow-hidden rounded-xl border border-border bg-background focus-within:border-primary/60">
-        <div className="flex items-center justify-between border-b border-border bg-surface-hover/60 px-3 py-2">
-          <div className="flex items-center gap-1 text-[11px] font-bold text-muted">
-            <span className="rounded-md bg-background px-2 py-1 text-foreground">Markdown</span>
-            <span className="hidden sm:inline">supports **bold**, *italic*, lists, quotes and `code`</span>
+      <div className="rounded-xl border border-border bg-background focus-within:border-primary/60">
+        <div className="relative flex items-center justify-between rounded-t-xl border-b border-border bg-surface-hover/60 px-3 py-1.5">
+          <div className="flex items-center gap-1 text-xs font-medium text-muted">
+            <span>Markdown</span>
+            <InfoDisclosure
+              label="Markdown formatting help"
+              content="Supports **bold**, *italic*, bullet lists, > quotes, and `inline code`. Type @ to mention someone."
+              side="bottom"
+            />
           </div>
-          <button type="button" onClick={() => setIsPreview((value) => !value)} className="motion-hover flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-bold text-muted hover:bg-background hover:text-foreground" aria-pressed={isPreview}>
-            {isPreview ? <EyeOff size={14} /> : <Eye size={14} />}
+          <button type="button" onClick={() => setIsPreview((value) => !value)} className="motion-hover flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-background hover:text-foreground" aria-pressed={isPreview}>
+            {isPreview ? <EyeOff size={14} strokeWidth={1.5} /> : <Eye size={14} strokeWidth={1.5} />}
             {isPreview ? "Write" : "Preview"}
           </button>
         </div>
         {isPreview ? (
-          <div className="min-h-[100px] p-3 text-sm text-foreground">{content.trim() ? <MarkdownPreview content={content} /> : <span className="text-muted">Nothing to preview yet.</span>}</div>
+          <div className="min-h-[72px] p-3 text-sm text-foreground">{content.trim() ? <MarkdownPreview content={content} /> : <span className="text-muted">Nothing to preview yet.</span>}</div>
         ) : (
           <div className="relative">
-            <textarea ref={textareaRef} value={content} onChange={handleChange} autoFocus={autoFocus} placeholder={placeholder} className="min-h-[100px] w-full resize-none bg-transparent p-3 text-sm text-foreground outline-none" />
+            <textarea ref={textareaRef} value={content} onChange={handleChange} autoFocus={autoFocus} placeholder={placeholder} rows={2} className="min-h-[72px] max-h-[220px] w-full resize-none overflow-y-auto bg-transparent p-3 text-sm text-foreground outline-none placeholder:text-subtle" />
             {mentionQuery !== null && (
               <div className="absolute left-2 top-full z-50 mt-1 max-h-48 w-64 overflow-y-auto rounded-xl border border-border bg-surface p-1 shadow-lg">
-                {isSearchingMentions ? <div className="flex items-center justify-center gap-2 p-3 text-xs text-muted"><Loader2 size={14} className="animate-spin" /> Searching...</div> : mentionResults.length ? mentionResults.map((user) => <button key={user.id} type="button" onClick={() => handleSelectMention(user.full_name)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-semibold hover:bg-surface-hover"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-primary/10 text-xs text-primary">{user.full_name.charAt(0)}</span>{user.full_name}</button>) : <div className="p-3 text-center text-xs text-muted">No users found</div>}
+                {isSearchingMentions ? <div className="flex items-center justify-center gap-2 p-3 text-xs text-muted"><Loader2 size={14} className="animate-spin" /> Searching...</div> : mentionResults.length ? mentionResults.map((user) => <button key={user.id} type="button" onClick={() => handleSelectMention(user.full_name)} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-surface-hover"><span className="flex h-6 w-6 items-center justify-center rounded-full bg-accent text-xs text-foreground">{user.full_name.charAt(0)}</span>{user.full_name}</button>) : <div className="p-3 text-center text-xs text-muted">No users found</div>}
               </div>
             )}
           </div>
         )}
       </div>
       <div className="flex items-center justify-between gap-2">
-        <div className={`flex items-center gap-1.5 text-xs font-bold tabular-nums ${isOverLimit ? "text-destructive" : isWarning ? "text-orange-500" : "text-muted"}`}><AtSign size={13} />{content.length} / {MAX_CHARS}</div>
-        <div className="flex items-center gap-2">{onCancel && <button type="button" onClick={onCancel} className="rounded-lg px-3 py-2 text-xs font-bold text-muted hover:bg-surface-hover hover:text-foreground">Cancel</button>}<button type="submit" disabled={isSubmitting || !content.trim() || isOverLimit} className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-xs font-bold text-primary-foreground hover:opacity-90 disabled:opacity-50">{isSubmitting ? <Loader2 size={14} className="animate-spin" /> : <Send size={14} />} Post</button></div>
+        <div className={`flex items-center gap-1.5 font-mono text-xs tabular-nums ${isOverLimit ? "text-destructive" : isWarning ? "text-warning" : "text-subtle"}`}><AtSign size={13} strokeWidth={1.5} />{content.length} / {MAX_CHARS}</div>
+        <div className="flex items-center gap-2">{onCancel && <button type="button" onClick={onCancel} className="rounded-lg px-3 py-1.5 text-xs font-medium text-muted hover:bg-surface-hover hover:text-foreground">Cancel</button>}<button type="submit" disabled={isSubmitting || !content.trim() || isOverLimit} className="flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-1.5 text-xs font-medium text-primary-foreground hover:opacity-90 disabled:opacity-50">{isSubmitting ? <Loader2 size={13} className="animate-spin" /> : <Send size={13} strokeWidth={1.5} />} Post</button></div>
       </div>
     </form>
   );

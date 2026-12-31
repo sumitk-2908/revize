@@ -151,7 +151,7 @@ export const SidebarFooter = () => {
   return (
     <div className="mt-auto flex flex-col pt-4">
       {(isAdmin || isStudent) && (
-        <ProfileSidebarCard userName={uploadedBy || (isAdmin ? "Admin" : "Student")} role={roleDisplay} />
+        <ProfileSidebarCard userName={uploadedBy || (isAdmin ? "Admin" : "Student")} role={roleDisplay} isAdmin={isAdmin} />
       )}
       <div className="mt-3 space-y-0.5 border-t border-border px-2.5 pt-3 font-mono text-xs text-subtle">
         <p>Revize v1.6</p>

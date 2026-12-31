@@ -1,5 +1,5 @@
 "use client";
-import { useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { StudyActivityDay } from "@/app/lib/api/history";
 
 /**
@@ -25,6 +25,17 @@ interface ActivityHeatmapProps {
 }
 
 export default function ActivityHeatmap({ history, activity = [] }: ActivityHeatmapProps) {
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const [showLeftFade, setShowLeftFade] = useState(false);
+  const [showRightFade, setShowRightFade] = useState(false);
+
+  const updateScrollFades = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    setShowLeftFade(el.scrollLeft > 2);
+    setShowRightFade(el.scrollWidth - el.clientWidth - el.scrollLeft > 2);
+  }, []);
+
   const { days, startPadding, monthLabels, currentYear, activeDays, totalInteractions } = useMemo(() => {
     const activityMap: Record<string, number> = {};
 
@@ -107,6 +118,22 @@ export default function ActivityHeatmap({ history, activity = [] }: ActivityHeat
     };
   }, [history, activity]);
 
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    if (el.scrollWidth > el.clientWidth) {
+      el.scrollLeft = el.scrollWidth;
+    }
+    updateScrollFades();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(updateScrollFades) : null;
+    ro?.observe(el);
+    window.addEventListener("resize", updateScrollFades);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", updateScrollFades);
+    };
+  }, [days.length, updateScrollFades]);
+
   const getColor = (count: number) => {
     if (count === 0) return "bg-[#ebedf0] dark:bg-[#161b22]";
     if (count === 1) return "bg-[#9be9a8] dark:bg-[#0e4429]";
@@ -129,49 +156,67 @@ export default function ActivityHeatmap({ history, activity = [] }: ActivityHeat
         </p>
       </div>
 
-      <div className="hide-scrollbar overflow-x-auto pb-2">
-        <div className="flex min-w-max gap-1">
-          <div className="mt-[15px] flex flex-col gap-[3px] pr-2 text-xs text-[#656d76] dark:text-[#8b949e]">
-            <span className="h-[10px]"></span>
-            <span className="h-[10px] leading-[10px]">Mon</span>
-            <span className="h-[10px]"></span>
-            <span className="h-[10px] leading-[10px]">Wed</span>
-            <span className="h-[10px]"></span>
-            <span className="h-[10px] leading-[10px]">Fri</span>
-            <span className="h-[10px]"></span>
-          </div>
-
-          <div className="flex flex-col gap-[2px]">
-            <div className="relative h-[13px] w-full">
-              {monthLabels.map((m, idx) => (
-                <span
-                  key={idx}
-                  className="absolute text-xs text-[#24292f] dark:text-[#e6edf3]"
-                  style={{ left: m.colIndex * 13 }}
-                >
-                  {m.label}
-                </span>
-              ))}
+      <div className="relative">
+        <div
+          ref={scrollContainerRef}
+          onScroll={updateScrollFades}
+          className="hide-scrollbar overflow-x-auto pb-2"
+        >
+          <div className="flex min-w-max gap-1">
+            <div className="mt-[15px] flex flex-col gap-[3px] pr-2 text-xs text-[#656d76] dark:text-[#8b949e]">
+              <span className="h-[10px]"></span>
+              <span className="h-[10px] leading-[10px]">Mon</span>
+              <span className="h-[10px]"></span>
+              <span className="h-[10px] leading-[10px]">Wed</span>
+              <span className="h-[10px]"></span>
+              <span className="h-[10px] leading-[10px]">Fri</span>
+              <span className="h-[10px]"></span>
             </div>
 
-            <div className="grid grid-flow-col grid-rows-7 gap-[3px]">
-              {Array.from({ length: startPadding }).map((_, i) => (
-                <div
-                  key={`pad-${i}`}
-                  className="size-[10px] rounded-[2px] bg-transparent"
-                />
-              ))}
+            <div className="flex flex-col gap-[2px]">
+              <div className="relative h-[13px] w-full">
+                {monthLabels.map((m, idx) => (
+                  <span
+                    key={idx}
+                    className="absolute text-xs text-[#24292f] dark:text-[#e6edf3]"
+                    style={{ left: m.colIndex * 13 }}
+                  >
+                    {m.label}
+                  </span>
+                ))}
+              </div>
 
-              {days.map((day, idx) => (
-                <div
-                  key={idx}
-                  title={`${day.count} interactions on ${day.date}`}
-                  className={`size-[10px] rounded-[2px] ${getColor(day.count)} cursor-pointer transition-all hover:ring-1 hover:ring-black/50 dark:hover:ring-white/50`}
-                />
-              ))}
+              <div className="grid grid-flow-col grid-rows-7 gap-[3px]">
+                {Array.from({ length: startPadding }).map((_, i) => (
+                  <div
+                    key={`pad-${i}`}
+                    className="size-[10px] rounded-[2px] bg-transparent"
+                  />
+                ))}
+
+                {days.map((day, idx) => (
+                  <div
+                    key={idx}
+                    title={`${day.count} interactions on ${day.date}`}
+                    className={`size-[10px] rounded-[2px] ${getColor(day.count)} cursor-pointer transition-all hover:ring-1 hover:ring-black/50 dark:hover:ring-white/50`}
+                  />
+                ))}
+              </div>
             </div>
           </div>
         </div>
+        {showLeftFade && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 w-8 bg-gradient-to-r from-surface to-transparent"
+          />
+        )}
+        {showRightFade && (
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-surface to-transparent"
+          />
+        )}
       </div>
 
       <div className="mt-4 flex items-center justify-end gap-1 text-xs text-[#656d76] dark:text-[#8b949e]">

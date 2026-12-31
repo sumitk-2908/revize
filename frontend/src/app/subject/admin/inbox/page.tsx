@@ -1,13 +1,11 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/app/lib/api/core";
 import { updateDocumentStatus, getFlaggedDocuments, dismissDocumentFlags, bulkUpdateDocumentStatus } from "@/app/lib/api/moderation";
-import { deleteDocument } from "@/app/lib/api/documents";
-import { Inbox, CheckCircle, Trash2, Eye, FileText, ArrowLeft, X, Flag, ShieldAlert, MessageSquareWarning, Upload, Search, Palette, Bot } from "lucide-react";
+import { Inbox, Check, CheckCircle, Trash2, Eye, FileText, ArrowLeft, X, Flag, ShieldAlert, MessageSquareWarning, Search, Palette, Bot } from "lucide-react";
 import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
-import { requestUploadPrompt } from "@/app/lib/student-prompts";
 import { DocumentGridSkeleton, InlineSpinner } from "@/components/layout/SharedLayouts";
 import ErrorBoundary from "@/components/ui/ErrorBoundary";
 import SubjectCardDesigner from "@/components/subject/SubjectCardDesigner";
@@ -23,44 +21,76 @@ const AI_KINDS = [
   { kind: 'quiz', label: 'Quiz' },
 ] as const;
 
-/** Per-tab hero styling. A lookup rather than nested ternaries, now that there are four tabs. */
-const TAB_HERO = {
+const INBOX_TABS = ['pending', 'approved', 'flagged', 'design'] as const;
+type InboxTab = (typeof INBOX_TABS)[number];
+
+/** Per-tab header copy matching the flat Carbon & Vermilion workspace headers. */
+const TAB_HERO: Record<InboxTab, { title: string; blurb: string }> = {
   pending: {
-    shell: 'border-warning/20 bg-warning/5',
-    chip: 'bg-warning',
-    text: 'text-warning',
-    icon: Inbox,
-    title: 'Admin Moderation Hub',
-    blurb: 'Audit crowdsourced assets before deployment.',
+    title: 'Admin moderation hub',
+    blurb: 'Audit crowdsourced materials before publishing them to the archive.',
   },
   approved: {
-    shell: 'border-primary/20 bg-primary/5',
-    chip: 'bg-primary',
-    text: 'text-primary',
-    icon: Bot,
-    title: 'AI Study Content',
-    blurb: 'Add summaries, flashcards, and quizzes to already-published documents.',
+    title: 'AI study content',
+    blurb: 'Add summaries, flashcards, and quizzes to published documents.',
   },
   flagged: {
-    shell: 'border-destructive/20 bg-destructive/5',
-    chip: 'bg-destructive',
-    text: 'text-destructive',
-    icon: ShieldAlert,
-    title: 'Admin Moderation Hub',
-    blurb: 'Review community-flagged content for quality control.',
+    title: 'Flagged content',
+    blurb: 'Review community-flagged resources for quality control.',
   },
   design: {
-    shell: 'border-primary/20 bg-primary/5',
-    chip: 'bg-primary',
-    text: 'text-primary',
-    icon: Palette,
-    title: 'Subject Card Design',
-    blurb: 'Design how each subject appears in the student subject grid.',
+    title: 'Subject card design',
+    blurb: 'Customize how each subject appears in the student grid.',
   },
-} as const;
+};
 
 function AdminInboxAuditingContent() {
-  const [activeTab, setActiveTab] = useState<'pending' | 'approved' | 'flagged' | 'design'>('pending');
+  const [activeTab, setActiveTab] = useState<InboxTab>('pending');
+  const tabScrollerRef = useRef<HTMLDivElement>(null);
+  const tabRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [showTabRightFade, setShowTabRightFade] = useState(false);
+
+  const updateTabScrollFade = useCallback(() => {
+    const el = tabScrollerRef.current;
+    if (!el) return;
+    setShowTabRightFade(el.scrollWidth - el.clientWidth - el.scrollLeft > 2);
+  }, []);
+
+  useEffect(() => {
+    updateTabScrollFade();
+    const el = tabScrollerRef.current;
+    if (!el) return;
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateTabScrollFade) : null;
+    ro?.observe(el);
+    window.addEventListener('resize', updateTabScrollFade);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updateTabScrollFade);
+    };
+  }, [updateTabScrollFade]);
+
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, index: number) => {
+    let nextIndex = index;
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      nextIndex = (index + 1) % INBOX_TABS.length;
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      nextIndex = (index - 1 + INBOX_TABS.length) % INBOX_TABS.length;
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      nextIndex = 0;
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      nextIndex = INBOX_TABS.length - 1;
+    }
+    if (nextIndex !== index) {
+      const nextTab = INBOX_TABS[nextIndex];
+      setActiveTab(nextTab);
+      if (nextTab === 'pending' || nextTab === 'approved') setPage(1);
+      tabRefs.current[nextIndex]?.focus();
+    }
+  };
 
   const [pendingDocs, setPendingDocs] = useState<DocumentWithAnalytics[]>([]);
   const [approvedDocs, setApprovedDocs] = useState<DocumentWithAnalytics[]>([]);
@@ -153,6 +183,20 @@ function AdminInboxAuditingContent() {
     if (count !== null) {
       setTotalPages(Math.ceil(count / pageSize));
       setPendingTotalCount(count);
+    }
+
+    // Fetch lightweight approved count on initial mount so the Approved tab shows its count before click.
+    let approvedCountQuery = supabase
+      .from('documents')
+      .select('id', { count: 'exact', head: true })
+      .eq('status', 'approved');
+    if (appliedSubjectQuery) {
+      const escaped = appliedSubjectQuery.replace(/[%_\\]/g, (c) => `\\${c}`);
+      approvedCountQuery = approvedCountQuery.ilike('subject', `%${escaped}%`);
+    }
+    const { count: approvedCount } = await approvedCountQuery;
+    if (approvedCount !== null) {
+      setApprovedTotalCount(approvedCount);
     }
 
     // Fetch Flagged Content
@@ -262,6 +306,7 @@ function AdminInboxAuditingContent() {
     await updateDocumentStatus(id, 'approved');
     setPendingDocs(prev => prev.filter(d => d.id !== id));
     setPendingTotalCount(prev => Math.max(0, prev - 1));
+    setApprovedTotalCount(prev => prev + 1);
   };
 
   const toggleDocSelection = (id: number) => {
@@ -286,6 +331,7 @@ function AdminInboxAuditingContent() {
       await bulkUpdateDocumentStatus(ids, 'approved');
       setPendingDocs(prev => prev.filter(d => !selectedDocs.has(d.id)));
       setPendingTotalCount(prev => Math.max(0, prev - ids.length));
+      setApprovedTotalCount(prev => prev + ids.length);
       setSelectedDocs(new Set());
       setToast({ open: true, message: `Successfully approved ${ids.length} documents.`, type: "success" });
     } catch (e) {
@@ -358,71 +404,108 @@ function AdminInboxAuditingContent() {
   };
 
   const hero = TAB_HERO[activeTab];
-  const HeroIcon = hero.icon;
   // Pending and approved share the pager but count separately.
   const isPaged = activeTab === 'pending' || activeTab === 'approved';
   const visibleTotalPages = activeTab === 'approved' ? approvedTotalPages : totalPages;
 
   return (
     <div className="animate-fade-up mx-auto w-full max-w-6xl space-y-6 pb-12">
-      <div className="flex items-center justify-between">
-        <Link href="/" className="motion-hover inline-flex items-center gap-2 text-xs font-semibold text-muted hover:text-primary">
-          <ArrowLeft size={14} /> Back to Hub
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href="/" className="motion-hover inline-flex items-center gap-2 text-xs font-medium text-muted hover:text-foreground">
+          <ArrowLeft size={14} strokeWidth={1.5} aria-hidden="true" /> Back to subjects
         </Link>
-        <div className="flex items-center gap-3">
-          <Link href="/subject/admin/subjects" className="motion-hover inline-flex items-center gap-2 rounded-xl bg-primary/10 px-4 py-2 text-xs font-bold text-primary hover:bg-primary/20">
-            Manage Content
+        <div className="flex items-center gap-2">
+          <Link href="/subject/admin/subjects" className="motion-hover inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:bg-surface-hover">
+            Manage content
           </Link>
-          <Link href="/portal-admin/analytics" className="motion-hover inline-flex items-center gap-2 rounded-xl bg-primary/10 px-4 py-2 text-xs font-bold text-primary hover:bg-primary/20">
-            View Analytics
+          <Link href="/portal-admin/analytics" className="motion-hover inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:bg-surface-hover">
+            View analytics
           </Link>
         </div>
       </div>
 
-      <section className={`premium-transition flex items-center gap-4 rounded-3xl border p-6 ${hero.shell}`}>
-        <div className={`premium-transition flex size-12 shrink-0 items-center justify-center rounded-xl text-primary-foreground ${hero.chip}`}>
-          <HeroIcon size={24} />
-        </div>
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-foreground">{hero.title}</h1>
-          <p className={`mt-0.5 text-xs font-semibold tracking-wider ${hero.text}`}>
-            {hero.blurb}
-          </p>
-        </div>
-      </section>
+      <header className="border-b border-border pb-5">
+        <h1 className="font-display text-3xl font-normal tracking-[-0.02em] text-foreground sm:text-4xl">{hero.title}</h1>
+        <p className="mt-1 text-sm text-muted sm:text-base">{hero.blurb}</p>
+      </header>
 
       {/* TABS & FILTERS */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-border pb-4">
-        <div className="flex gap-2">
-          <button
-            onClick={() => { setActiveTab('pending'); setPage(1); }}
-            className={`motion-hover motion-active rounded-xl px-4 py-2 text-sm font-bold ${activeTab === 'pending' ? 'bg-foreground text-background' : 'text-muted hover:bg-surface-hover'}`}
+      <div className="flex flex-col justify-between gap-3 border-b border-border pb-3 sm:flex-row sm:items-center sm:gap-4">
+        <div className="relative min-w-0 flex-1">
+          <div
+            ref={tabScrollerRef}
+            onScroll={updateTabScrollFade}
+            role="tablist"
+            aria-label="Moderation hub sections"
+            className="scrollbar-none flex items-center gap-1.5 overflow-x-auto pb-0.5"
           >
-            Pending Audits ({activeTab === 'pending' ? pendingTotalCount : pendingDocs.length})
-          </button>
-          <button
-            onClick={() => { setActiveTab('approved'); setPage(1); }}
-            className={`motion-hover motion-active flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold ${activeTab === 'approved' ? 'bg-primary text-primary-foreground' : 'text-muted hover:bg-primary/10 hover:text-primary'}`}
-          >
-            <Bot size={16} /> Approved{activeTab === 'approved' ? ` (${approvedTotalCount})` : ''}
-          </button>
-          <button
-            onClick={() => setActiveTab('flagged')}
-            className={`motion-hover motion-active flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold ${activeTab === 'flagged' ? 'bg-destructive text-destructive-foreground' : 'text-muted hover:bg-destructive/10 hover:text-destructive'}`}
-          >
-            <Flag size={16} /> Flagged Content ({flaggedDocs.length})
-          </button>
-          <button
-            onClick={() => setActiveTab('design')}
-            className={`motion-hover motion-active flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold ${activeTab === 'design' ? 'bg-primary text-primary-foreground' : 'text-muted hover:bg-primary/10 hover:text-primary'}`}
-          >
-            <Palette size={16} /> Card Design
-          </button>
+            <button
+              ref={(el) => { tabRefs.current[0] = el; }}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'pending'}
+              tabIndex={activeTab === 'pending' ? 0 : -1}
+              onClick={() => { setActiveTab('pending'); setPage(1); }}
+              onKeyDown={(e) => handleTabKeyDown(e, 0)}
+              className={`motion-hover motion-active inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium sm:px-3.5 sm:text-sm ${activeTab === 'pending' ? 'bg-foreground text-background' : 'text-muted hover:bg-surface-hover hover:text-foreground'}`}
+            >
+              <Inbox size={14} strokeWidth={1.5} aria-hidden="true" className="hidden sm:inline" />
+              <span>Pending</span>
+              <span className="font-mono text-xs tabular-nums opacity-80">{pendingTotalCount}</span>
+            </button>
+            <button
+              ref={(el) => { tabRefs.current[1] = el; }}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'approved'}
+              tabIndex={activeTab === 'approved' ? 0 : -1}
+              onClick={() => { setActiveTab('approved'); setPage(1); }}
+              onKeyDown={(e) => handleTabKeyDown(e, 1)}
+              className={`motion-hover motion-active inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium sm:px-3.5 sm:text-sm ${activeTab === 'approved' ? 'bg-foreground text-background' : 'text-muted hover:bg-surface-hover hover:text-foreground'}`}
+            >
+              <Bot size={14} strokeWidth={1.5} aria-hidden="true" className="hidden sm:inline" />
+              <span>Approved</span>
+              <span className="font-mono text-xs tabular-nums opacity-80">{approvedTotalCount}</span>
+            </button>
+            <button
+              ref={(el) => { tabRefs.current[2] = el; }}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'flagged'}
+              tabIndex={activeTab === 'flagged' ? 0 : -1}
+              onClick={() => setActiveTab('flagged')}
+              onKeyDown={(e) => handleTabKeyDown(e, 2)}
+              className={`motion-hover motion-active inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium sm:px-3.5 sm:text-sm ${activeTab === 'flagged' ? 'bg-destructive text-destructive-foreground' : 'text-muted hover:bg-destructive/10 hover:text-destructive'}`}
+            >
+              <Flag size={14} strokeWidth={1.5} aria-hidden="true" className="hidden sm:inline" />
+              <span>Flagged</span>
+              <span className="font-mono text-xs tabular-nums opacity-80">{flaggedDocs.length}</span>
+            </button>
+            <button
+              ref={(el) => { tabRefs.current[3] = el; }}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'design'}
+              tabIndex={activeTab === 'design' ? 0 : -1}
+              onClick={() => setActiveTab('design')}
+              onKeyDown={(e) => handleTabKeyDown(e, 3)}
+              className={`motion-hover motion-active inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg px-3 py-2 text-xs font-medium sm:px-3.5 sm:text-sm ${activeTab === 'design' ? 'bg-foreground text-background' : 'text-muted hover:bg-surface-hover hover:text-foreground'}`}
+            >
+              <Palette size={14} strokeWidth={1.5} aria-hidden="true" className="hidden sm:inline" />
+              <span>Cards</span>
+            </button>
+          </div>
+          {showTabRightFade && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 right-0 w-8 bg-gradient-to-l from-background to-transparent"
+            />
+          )}
         </div>
 
         {isPaged && (
           <div className="relative w-full sm:w-64">
-            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" />
+            <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-subtle" strokeWidth={1.5} />
             <input
               type="text"
               inputMode="search"
@@ -430,16 +513,16 @@ function AdminInboxAuditingContent() {
               placeholder="Search subjects..."
               value={subjectQuery}
               onChange={(e) => setSubjectQuery(e.target.value)}
-              className="w-full rounded-xl border border-border bg-surface py-2 pl-10 pr-10 text-sm font-semibold text-foreground outline-none transition-colors placeholder:font-medium placeholder:text-muted focus:border-primary"
+              className="w-full rounded-lg border border-border bg-surface py-2 pl-9 pr-9 text-sm text-foreground outline-none transition-colors placeholder:text-subtle focus:border-primary"
             />
             {subjectQuery && (
               <button
                 type="button"
                 onClick={() => setSubjectQuery("")}
                 aria-label="Clear subject search"
-                className="motion-hover absolute inset-y-0 right-3 flex items-center text-muted hover:text-foreground"
+                className="motion-hover absolute inset-y-0 right-2.5 flex items-center text-subtle hover:text-foreground"
               >
-                <X size={16} />
+                <X size={16} strokeWidth={1.5} />
               </button>
             )}
           </div>
@@ -457,59 +540,65 @@ function AdminInboxAuditingContent() {
           {activeTab === 'pending' && pendingDocs.map(doc => {
 
             return (
-              <article key={doc.id} className="flex flex-col rounded-2xl border border-warning/20 bg-surface p-4 shadow-sm">
+              <article key={doc.id} className="flex flex-col rounded-xl border border-warning/25 bg-surface p-4">
                 <div className="flex items-start justify-between">
                   <div className="flex items-center gap-3">
                     <input
                       type="checkbox"
-                      className="size-5 rounded border-border text-primary focus:ring-primary"
+                      aria-label={`Select ${doc.title}`}
+                      className="size-4 rounded border-border text-primary focus:ring-primary"
                       checked={selectedDocs.has(doc.id)}
                       onChange={() => toggleDocSelection(doc.id)}
                     />
-                    <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-warning/10 text-warning">
-                      <FileText size={16} />
+                    <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-warning/10 text-warning">
+                      <FileText size={16} strokeWidth={1.5} />
                     </div>
                   </div>
-                  <span className="rounded-full bg-warning/10 px-2.5 py-1 text-xs font-extrabold tracking-wider text-warning uppercase">PENDING</span>
+                  <span className="rounded-md bg-warning/10 px-2 py-0.5 text-xs font-medium text-warning">Pending</span>
                 </div>
-                <h3 className="mt-3 line-clamp-2 min-h-[2rem] text-base font-bold tracking-tight text-foreground">{doc.title}</h3>
-                <p className="mt-2 text-sm font-semibold text-muted">{doc.subject}{doc.module_id != null && ` • Module ${doc.module_id}`}</p>
+                <h3 className="mt-3 line-clamp-2 min-h-[2rem] text-base font-medium text-foreground">{doc.title}</h3>
+                <p className="mt-1.5 text-xs text-muted">{doc.subject}{doc.module_id != null && ` · Module ${doc.module_id}`}</p>
                 <div className="mt-2 flex flex-col gap-2">
                   {approvedDuplicateMatches[doc.id] && (
-                    <div className="rounded-lg border border-primary/20 bg-primary/5 p-2 text-xs text-primary">
-                      <strong className="font-bold">Possible duplicate:</strong>{" "}
+                    <div className="rounded-lg border border-border bg-surface-hover p-2 text-xs text-foreground">
+                      <strong className="font-medium">Possible duplicate:</strong>{" "}
                       <Link
                         href={documentHref(approvedDuplicateMatches[doc.id])}
-                        className="font-bold underline underline-offset-2 hover:opacity-80"
+                        className="font-medium underline underline-offset-2 hover:opacity-80"
                       >
                         View approved original
                       </Link>
                     </div>
                   )}
                   {(doc.resubmission_count ?? 0) > 0 && (
-                    <span className="inline-flex items-center self-start rounded-full bg-accent px-2.5 py-0.5 text-xs font-bold text-primary">
-                      Resubmission (Attempt #{doc.resubmission_count ?? 0})
+                    <span className="inline-flex items-center self-start rounded-md bg-accent px-2 py-0.5 text-xs font-medium text-foreground tabular-nums">
+                      Resubmission (attempt #{doc.resubmission_count ?? 0})
                     </span>
                   )}
 
                   {doc.rejection_reason && (
-                    <div className="rounded-lg border border-border bg-surface-hover p-2 text-xs text-muted italic">
-                      <strong>Prior Rejection Note:</strong> &ldquo;{doc.rejection_reason}&rdquo;
+                    <div className="rounded-lg border border-border bg-surface-hover p-2 text-xs text-muted">
+                      <strong className="font-medium text-foreground">Prior rejection note:</strong> &ldquo;{doc.rejection_reason}&rdquo;
                     </div>
                   )}
                 </div>
 
-                <div className="mt-auto flex flex-wrap gap-2 border-t border-border pt-4">
-                  <a href={doc.file_url} target="_blank" rel="noopener noreferrer" className="motion-hover motion-active flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary py-2 text-sm font-bold text-primary-foreground hover:opacity-90">
-                    <Eye size={12} /> View
+                <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-border pt-3.5">
+                  <a href={doc.file_url} target="_blank" rel="noopener noreferrer" className="motion-hover motion-active inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-hover py-2 text-xs font-medium text-foreground hover:border-border-strong">
+                    <Eye size={13} strokeWidth={1.5} /> View
                   </a>
-                  <button onClick={() => handleApprove(doc.id)} className="motion-hover motion-active flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-success py-2 text-sm font-bold text-white hover:opacity-90">
-                    <CheckCircle size={12} /> Apprv
-                  </button>
-                  <button onClick={() => handleRejectClick(doc.id)} aria-label={`Reject ${doc.title}`} className="motion-hover motion-active flex items-center justify-center rounded-xl border border-destructive/30 p-2 text-destructive hover:bg-destructive/10">
-                    <Trash2 size={14} />
+                  <button onClick={() => handleApprove(doc.id)} className="motion-hover motion-active inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-success py-2 text-xs font-medium text-white hover:opacity-90">
+                    <CheckCircle size={13} strokeWidth={1.5} /> Approve
                   </button>
                   <AiContentPanel documentId={doc.id} title={doc.title} />
+                  <button
+                    onClick={() => handleRejectClick(doc.id)}
+                    aria-label={`Reject ${doc.title}`}
+                    title="Reject document"
+                    className="motion-hover motion-active ml-auto inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-destructive/30 text-destructive hover:bg-destructive/10 sm:size-8"
+                  >
+                    <Trash2 size={14} strokeWidth={1.5} />
+                  </button>
                 </div>
               </article>
             );
@@ -518,31 +607,47 @@ function AdminInboxAuditingContent() {
           {/* APPROVED TAB RENDER — curate AI study content after approval */}
           {activeTab === 'approved' && approvedDocs.map(doc => {
             const live = publishedKinds[doc.id] || [];
+            const liveCount = AI_KINDS.filter(({ kind }) => live.includes(kind)).length;
             return (
-              <article key={doc.id} className="flex flex-col rounded-2xl border border-border bg-surface p-4 shadow-sm">
+              <article key={doc.id} className="flex flex-col rounded-xl border border-border bg-surface p-4">
                 <div className="flex items-start justify-between">
-                  <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-                    <FileText size={16} />
+                  <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-hover text-foreground">
+                    <FileText size={16} strokeWidth={1.5} />
                   </div>
-                  <span className="rounded-full bg-success/10 px-2.5 py-1 text-xs font-extrabold tracking-wider text-success uppercase">Approved</span>
+                  <span className="rounded-md bg-success/10 px-2 py-0.5 text-xs font-medium text-success">Approved</span>
                 </div>
-                <h3 className="mt-3 line-clamp-2 min-h-[2rem] text-base font-bold tracking-tight text-foreground">{doc.title}</h3>
-                <p className="mt-2 text-sm font-semibold text-muted">{doc.subject}{doc.module_id != null && ` • Module ${doc.module_id}`}</p>
+                <h3 className="mt-3 line-clamp-2 min-h-[2rem] text-base font-medium text-foreground">{doc.title}</h3>
+                <p className="mt-1.5 text-xs text-muted">{doc.subject}{doc.module_id != null && ` · Module ${doc.module_id}`}</p>
 
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  {AI_KINDS.map(({ kind, label }) => (
-                    <span
-                      key={kind}
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${live.includes(kind) ? 'bg-success/10 text-success' : 'bg-surface-hover text-muted'}`}
-                    >
-                      {label}
-                    </span>
-                  ))}
+                <div className="mt-3 mb-3 flex flex-wrap items-center gap-1.5">
+                  {AI_KINDS.map(({ kind, label }) => {
+                    const isPublished = live.includes(kind);
+                    return (
+                      <span
+                        key={kind}
+                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs ${isPublished
+                          ? 'border-success/30 bg-success/10 font-medium text-success'
+                          : 'border-dashed border-border bg-surface-hover text-subtle'
+                          }`}
+                      >
+                        {isPublished ? (
+                          <Check size={11} strokeWidth={2} aria-hidden="true" />
+                        ) : (
+                          <span className="size-1.5 rounded-full bg-subtle/50" aria-hidden="true" />
+                        )}
+                        {label}
+                        <span className="sr-only">{isPublished ? ' published' : ' missing'}</span>
+                      </span>
+                    );
+                  })}
+                  <span className="ml-auto font-mono text-xs text-subtle tabular-nums">
+                    {liveCount}/{AI_KINDS.length}
+                  </span>
                 </div>
 
-                <div className="mt-auto flex flex-wrap gap-2 border-t border-border pt-4">
-                  <Link href={documentHref(doc)} className="motion-hover motion-active flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-surface-hover py-2 text-sm font-bold text-foreground hover:opacity-80">
-                    <Eye size={12} /> View
+                <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-border pt-3.5">
+                  <Link href={documentHref(doc)} className="motion-hover motion-active inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-hover py-2 text-xs font-medium text-foreground hover:border-border-strong">
+                    <Eye size={13} strokeWidth={1.5} /> View
                   </Link>
                   <AiContentPanel documentId={doc.id} title={doc.title} />
                 </div>
@@ -552,21 +657,21 @@ function AdminInboxAuditingContent() {
 
           {/* FLAGGED TAB RENDER */}
           {activeTab === 'flagged' && flaggedDocs.map(doc => (
-            <article key={doc.id} className="flex flex-col rounded-2xl border border-destructive/20 bg-surface p-4 shadow-sm">
+            <article key={doc.id} className="flex flex-col rounded-xl border border-destructive/25 bg-surface p-4">
               <div className="flex items-start justify-between">
-                <div className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-destructive/10 text-destructive">
-                  <ShieldAlert size={16} />
+                <div className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-destructive/10 text-destructive">
+                  <ShieldAlert size={16} strokeWidth={1.5} />
                 </div>
-                <span className="flex items-center gap-1 rounded-full bg-destructive/10 px-2.5 py-1 text-xs font-extrabold tracking-wider text-destructive uppercase">
-                  {doc.flags?.length} Flags
+                <span className="inline-flex items-center gap-1 rounded-md bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive tabular-nums">
+                  {doc.flags?.length || 0} {(doc.flags?.length || 0) === 1 ? 'flag' : 'flags'}
                 </span>
               </div>
-              <h3 className="mt-3 line-clamp-2 min-h-[2rem] text-base font-bold tracking-tight text-foreground">{doc.title}</h3>
-              <p className="mt-2 text-sm font-semibold text-muted">{doc.subject} • {doc.category}</p>
+              <h3 className="mt-3 line-clamp-2 min-h-[2rem] text-base font-medium text-foreground">{doc.title}</h3>
+              <p className="mt-1.5 text-xs text-muted">{doc.subject} · {doc.category}</p>
 
-              <div className="mt-auto flex flex-wrap gap-2 border-t border-border pt-4">
-                <button onClick={() => setReviewingFlagsDoc(doc)} className="motion-hover motion-active flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-destructive/10 py-2 text-sm font-bold text-destructive hover:bg-destructive/20">
-                  <MessageSquareWarning size={12} /> Review Flags
+              <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-border pt-3.5">
+                <button onClick={() => setReviewingFlagsDoc(doc)} className="motion-hover motion-active inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-destructive/10 py-2 text-xs font-medium text-destructive hover:bg-destructive/20">
+                  <MessageSquareWarning size={13} strokeWidth={1.5} /> Review flags
                 </button>
                 <AiContentPanel documentId={doc.id} title={doc.title} />
               </div>
@@ -575,26 +680,35 @@ function AdminInboxAuditingContent() {
 
           {/* EMPTY STATES */}
           {activeTab === 'pending' && pendingDocs.length === 0 && (
-            <div className="col-span-full rounded-2xl border border-dashed border-border bg-surface-hover/50 p-8 text-center">
-              <h2 className="text-lg font-extrabold tracking-tight text-foreground">Approval queue is clear</h2>
-              <p className="mx-auto mt-1 max-w-md text-sm leading-6 font-medium text-muted">Invite fresh notes when a subject needs another perspective.</p>
-              <button onClick={requestUploadPrompt} className="motion-hover motion-active mt-4 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:opacity-90">
-                <Upload size={15} /> Upload Notes
-              </button>
+            <div className="col-span-full rounded-xl border border-dashed border-border bg-surface-hover/50 p-8 text-center">
+              <h2 className="text-lg font-medium text-foreground">Approval queue is clear</h2>
+              <p className="mx-auto mt-1 max-w-md text-sm leading-6 text-muted">Every pending submission has been reviewed.</p>
+              <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => { setActiveTab('approved'); setPage(1); }}
+                  className="motion-hover motion-active inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
+                >
+                  Review approved content
+                </button>
+                <Link href="/" className="motion-hover motion-active inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-foreground hover:bg-surface-hover">
+                  Go to subjects
+                </Link>
+              </div>
             </div>
           )}
           {activeTab === 'approved' && approvedDocs.length === 0 && (
-            <div className="col-span-full rounded-2xl border border-dashed border-border bg-surface-hover/50 p-8 text-center">
-              <h2 className="text-lg font-extrabold tracking-tight text-foreground">No approved documents match</h2>
-              <p className="mx-auto mt-1 max-w-md text-sm leading-6 font-medium text-muted">Clear the subject filter, or approve a submission from the Pending Audits tab first.</p>
+            <div className="col-span-full rounded-xl border border-dashed border-border bg-surface-hover/50 p-8 text-center">
+              <h2 className="text-lg font-medium text-foreground">No approved documents match</h2>
+              <p className="mx-auto mt-1 max-w-md text-sm leading-6 text-muted">Clear the subject filter, or approve a submission from the Pending tab first.</p>
             </div>
           )}
           {activeTab === 'flagged' && flaggedDocs.length === 0 && (
-            <div className="col-span-full rounded-2xl border border-dashed border-border bg-surface-hover/50 p-8 text-center">
-              <h2 className="text-lg font-extrabold tracking-tight text-foreground">Flag review is clear</h2>
-              <p className="mx-auto mt-1 max-w-md text-sm leading-6 font-medium text-muted">Keep studying the latest uploads or review new submissions as they arrive.</p>
-              <Link href="/recent-uploads" className="motion-hover motion-active mt-4 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:opacity-90">
-                <Eye size={15} /> Start Studying
+            <div className="col-span-full rounded-xl border border-dashed border-border bg-surface-hover/50 p-8 text-center">
+              <h2 className="text-lg font-medium text-foreground">Flag review is clear</h2>
+              <p className="mx-auto mt-1 max-w-md text-sm leading-6 text-muted">No community-flagged documents need attention right now.</p>
+              <Link href="/recent-uploads" className="motion-hover motion-active mt-4 inline-flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">
+                <Eye size={15} strokeWidth={1.5} /> Browse recent uploads
               </Link>
             </div>
           )}
@@ -607,15 +721,15 @@ function AdminInboxAuditingContent() {
           <button
             onClick={() => setPage(p => Math.max(1, p - 1))}
             disabled={page === 1}
-            className="rounded-xl border border-border px-4 py-2 text-sm font-bold text-foreground hover:bg-surface-hover disabled:opacity-50"
+            className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-surface-hover disabled:opacity-50"
           >
             Previous
           </button>
-          <span className="text-sm font-semibold text-muted">Page {page} of {visibleTotalPages}</span>
+          <span className="font-mono text-xs text-muted tabular-nums">Page {page} of {visibleTotalPages}</span>
           <button
             onClick={() => setPage(p => Math.min(visibleTotalPages, p + 1))}
             disabled={page === visibleTotalPages}
-            className="rounded-xl border border-border px-4 py-2 text-sm font-bold text-foreground hover:bg-surface-hover disabled:opacity-50"
+            className="rounded-lg border border-border px-4 py-2 text-sm font-medium text-foreground hover:bg-surface-hover disabled:opacity-50"
           >
             Next
           </button>
@@ -624,14 +738,14 @@ function AdminInboxAuditingContent() {
 
       {/* BULK ACTION BAR */}
       {activeTab === 'pending' && selectedDocs.size > 0 && (
-        <div className="fixed bottom-6 left-1/2 flex -translate-x-1/2 items-center gap-4 rounded-full border border-border bg-surface/90 px-6 py-3 shadow-xl backdrop-blur-md">
-          <span className="text-sm font-bold text-foreground">{selectedDocs.size} selected</span>
-          <div className="h-6 w-px bg-border"></div>
-          <button onClick={handleBulkApprove} disabled={isBulkApproving} className="flex items-center gap-2 rounded-xl bg-success px-4 py-1.5 text-sm font-bold text-white hover:opacity-90 disabled:opacity-50">
-            {isBulkApproving ? <InlineSpinner label="Approving" size={14} /> : <CheckCircle size={14} />} Approve Selected
+        <div className="fixed bottom-20 left-1/2 z-40 flex max-w-[calc(100%-2rem)] -translate-x-1/2 items-center gap-3 rounded-2xl border border-border bg-surface/95 px-4 py-2.5 shadow-xl backdrop-blur-md sm:bottom-6 sm:gap-4 sm:px-5">
+          <span className="shrink-0 font-mono text-xs font-medium text-foreground tabular-nums">{selectedDocs.size} selected</span>
+          <button onClick={handleBulkApprove} disabled={isBulkApproving} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-success px-3 py-1.5 text-xs font-medium text-white hover:opacity-90 disabled:opacity-50">
+            {isBulkApproving ? <InlineSpinner label="Approving" size={14} /> : <CheckCircle size={14} strokeWidth={1.5} />} Approve
           </button>
-          <button onClick={handleBulkReject} disabled={isBulkRejecting} className="flex items-center gap-2 rounded-xl bg-destructive px-4 py-1.5 text-sm font-bold text-white hover:opacity-90 disabled:opacity-50">
-            {isBulkRejecting ? <InlineSpinner label="Rejecting" size={14} /> : <Trash2 size={14} />} Reject Selected
+          <div className="h-5 w-px bg-border" aria-hidden="true" />
+          <button onClick={handleBulkReject} disabled={isBulkRejecting} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-destructive/30 px-3 py-1.5 text-xs font-medium text-destructive hover:bg-destructive/10 disabled:opacity-50">
+            {isBulkRejecting ? <InlineSpinner label="Rejecting" size={14} /> : <Trash2 size={14} strokeWidth={1.5} />} Reject
           </button>
         </div>
       )}
@@ -640,26 +754,26 @@ function AdminInboxAuditingContent() {
       <Dialog.Root open={rejectingDocId !== null} onOpenChange={(open) => { if (!open) setRejectingDocId(null); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="motion-modal fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" />
-          <Dialog.Content className="motion-modal fixed top-[50%] left-[50%] z-50 grid w-full max-w-md translate-[-50%] gap-4 rounded-2xl bg-surface p-6 shadow-2xl">
-            <div className="mb-4 flex items-center justify-between">
-              <Dialog.Title className="text-xl font-bold text-foreground">Reject Document</Dialog.Title>
+          <Dialog.Content className="motion-modal fixed top-[50%] left-[50%] z-50 grid w-[calc(100%-2rem)] max-w-md translate-[-50%] gap-4 rounded-2xl border border-border bg-surface p-6 shadow-2xl">
+            <div className="flex items-center justify-between">
+              <Dialog.Title className="text-lg font-medium text-foreground">Reject document</Dialog.Title>
               <Dialog.Close asChild>
-                <button className="motion-hover text-muted hover:text-foreground"><X size={20} /></button>
+                <button aria-label="Close modal" className="motion-hover rounded-lg p-1 text-muted hover:text-foreground"><X size={18} strokeWidth={1.5} /></button>
               </Dialog.Close>
             </div>
-            <Dialog.Description className="mb-4 text-sm text-muted">
+            <Dialog.Description className="text-sm text-muted">
               Provide a reason for rejecting this document. It will be hidden from users.
             </Dialog.Description>
             <textarea
               value={rejectReason}
               onChange={(e) => setRejectReason(e.target.value)}
               placeholder="Reason for rejection..."
-              className="motion-focus mb-6 h-32 w-full rounded-xl border bg-background p-3 text-sm text-foreground outline-none focus:border-primary"
+              className="motion-focus h-28 w-full rounded-lg border border-border bg-background p-3 text-sm text-foreground outline-none focus:border-primary"
             />
-            <div className="flex justify-end gap-3">
-              <Dialog.Close asChild><button className="motion-hover rounded-xl bg-surface-hover px-4 py-2 text-sm font-bold">Cancel</button></Dialog.Close>
-              <button onClick={confirmReject} disabled={isRejecting || !rejectReason.trim()} className="motion-hover motion-active flex items-center gap-2 rounded-xl bg-destructive px-5 py-2 text-sm font-bold text-destructive-foreground hover:opacity-90 disabled:opacity-50">
-                {isRejecting ? <InlineSpinner label="Rejecting document" size={16} /> : <Trash2 className="size-4" />} Confirm Rejection
+            <div className="flex justify-end gap-2">
+              <Dialog.Close asChild><button className="motion-hover rounded-lg border border-border bg-surface-hover px-4 py-2 text-sm font-medium text-foreground">Cancel</button></Dialog.Close>
+              <button onClick={confirmReject} disabled={isRejecting || !rejectReason.trim()} className="motion-hover motion-active inline-flex items-center gap-2 rounded-lg bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground hover:opacity-90 disabled:opacity-50">
+                {isRejecting ? <InlineSpinner label="Rejecting document" size={16} /> : <Trash2 className="size-4" strokeWidth={1.5} />} Confirm rejection
               </button>
             </div>
           </Dialog.Content>
@@ -670,46 +784,46 @@ function AdminInboxAuditingContent() {
       <Dialog.Root open={reviewingFlagsDoc !== null} onOpenChange={(open) => { if (!open) setReviewingFlagsDoc(null); }}>
         <Dialog.Portal>
           <Dialog.Overlay className="motion-modal fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" />
-          <Dialog.Content className="motion-modal fixed top-[50%] left-[50%] z-50 flex max-h-[85vh] w-full max-w-lg translate-[-50%] flex-col gap-4 rounded-2xl border border-border bg-surface p-6 shadow-2xl">
+          <Dialog.Content className="motion-modal fixed top-[50%] left-[50%] z-50 flex max-h-[85vh] w-[calc(100%-2rem)] max-w-lg translate-[-50%] flex-col gap-4 rounded-2xl border border-border bg-surface p-6 shadow-2xl">
             <div className="flex items-center justify-between border-b border-border pb-4">
-              <div>
-                <Dialog.Title className="flex items-center gap-2 text-xl font-bold text-foreground">
-                  <ShieldAlert className="text-destructive" /> Review Flags
+              <div className="min-w-0 pr-3">
+                <Dialog.Title className="flex items-center gap-2 text-lg font-medium text-foreground">
+                  <ShieldAlert size={18} strokeWidth={1.5} className="text-destructive" /> Review flags
                 </Dialog.Title>
-                <p className="mt-1 line-clamp-1 text-xs text-muted">{reviewingFlagsDoc?.title[0]}</p>
+                <p className="mt-1 truncate text-xs text-muted">{reviewingFlagsDoc?.title}</p>
               </div>
               <Dialog.Close asChild>
-                <button className="motion-hover text-muted hover:text-foreground"><X size={20} /></button>
+                <button aria-label="Close modal" className="motion-hover shrink-0 rounded-lg p-1 text-muted hover:text-foreground"><X size={18} strokeWidth={1.5} /></button>
               </Dialog.Close>
             </div>
 
             <div className="custom-scrollbar space-y-3 overflow-y-auto py-2">
               {reviewingFlagsDoc?.flags?.map((flag: any, index: number) => (
-                <div key={index} className="rounded-xl border border-destructive/10 bg-destructive/5 p-3">
-                  <span className="mb-2 inline-block rounded bg-destructive/10 px-2 py-0.5 text-xs font-bold tracking-wider text-destructive uppercase">
-                    {flag.reason.replace('_', ' ')}
+                <div key={index} className="rounded-xl border border-destructive/20 bg-destructive/5 p-3">
+                  <span className="mb-2 inline-block rounded-md bg-destructive/10 px-2 py-0.5 text-xs font-medium text-destructive">
+                    {flag.reason.replace(/_/g, ' ')}
                   </span>
                   <p className="text-sm text-foreground">
                     {flag.description || <span className="text-muted italic">No additional details provided.</span>}
                   </p>
-                  <p className="mt-2 text-right text-xs text-muted tabular-nums">
+                  <p className="mt-2 text-right font-mono text-xs text-subtle tabular-nums">
                     {new Date(flag.created_at).toLocaleDateString()}
                   </p>
                 </div>
               ))}
             </div>
 
-            <div className="flex shrink-0 justify-end gap-3 border-t border-border pt-4">
-              <a href={reviewingFlagsDoc?.file_url} target="_blank" rel="noopener noreferrer" className="motion-hover mr-auto rounded-xl bg-primary/10 px-4 py-2 text-sm font-bold text-primary hover:bg-primary/20">
-                Open File
+            <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border pt-4">
+              <a href={reviewingFlagsDoc?.file_url} target="_blank" rel="noopener noreferrer" className="motion-hover mr-auto rounded-lg border border-border bg-surface-hover px-3.5 py-2 text-xs font-medium text-foreground hover:border-border-strong">
+                Open file
               </a>
 
               <button
                 onClick={() => reviewingFlagsDoc && handleDismissFlags(reviewingFlagsDoc.id)}
                 disabled={isDismissing}
-                className="motion-hover rounded-xl bg-surface-hover px-4 py-2 text-sm font-bold text-foreground hover:opacity-90 disabled:opacity-50"
+                className="motion-hover rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:bg-surface-hover disabled:opacity-50"
               >
-                {isDismissing ? <InlineSpinner label="Dismissing flags" size={16} /> : "Dismiss Flags (False Alarm)"}
+                {isDismissing ? <InlineSpinner label="Dismissing flags" size={14} /> : "Dismiss flags"}
               </button>
 
               <button
@@ -719,9 +833,9 @@ function AdminInboxAuditingContent() {
                     setRejectReason(`Removed due to community reports: ${reviewingFlagsDoc.flags?.[0]?.reason || 'violation'}`);
                   }
                 }}
-                className="motion-hover rounded-xl bg-destructive px-4 py-2 text-sm font-bold text-destructive-foreground hover:opacity-90"
+                className="motion-hover rounded-lg bg-destructive px-3.5 py-2 text-xs font-medium text-destructive-foreground hover:opacity-90"
               >
-                Reject & Remove Document
+                Reject & remove
               </button>
             </div>
           </Dialog.Content>

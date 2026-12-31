@@ -72,6 +72,7 @@ function UsageMetrics({ summary }: { summary: UsageSummary }) {
     ? percent.format(totals.successful_fallbacks / totals.successful_actions)
     : "Unavailable";
   const maxCost = Math.max(...summary.daily.map((day) => day.estimated_cost_usd ?? 0));
+  const pricedDayCount = summary.daily.filter((day) => (day.estimated_cost_usd ?? 0) > 0).length;
   const metrics = [
     { label: "Tracked actions", value: number.format(totals.actions), note: `${number.format(totals.successful_actions)} succeeded` },
     { label: "Successful fallback share", value: fallbackShare, note: `${number.format(totals.successful_fallbacks)} successful actions used a fallback` },
@@ -91,11 +92,11 @@ function UsageMetrics({ summary }: { summary: UsageSummary }) {
         </p>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
         {metrics.map(({ label, value, note }) => (
-          <div key={label} className={cardClass}>
+          <div key={label} className="min-w-0 rounded-2xl border border-border bg-surface p-3 wrap-anywhere sm:p-5">
             <h3 className="text-sm font-semibold text-muted">{label}</h3>
-            <p className="mt-2 text-xl font-bold">{value}</p>
+            <p className="mt-1 text-lg font-bold tabular-nums sm:mt-2 sm:text-xl">{value}</p>
             <p className="mt-1 text-xs text-muted">{note}</p>
           </div>
         ))}
@@ -182,7 +183,7 @@ function UsageMetrics({ summary }: { summary: UsageSummary }) {
           {number.format(totals.priced_attempts)} of {number.format(totals.attempts)} attempts have a cost estimate.
           {" "}{number.format(totals.reported_usage_attempts)} attempts have provider-reported usage.
         </p>
-        <div className="max-h-72 overflow-auto" tabIndex={0} aria-label="Daily estimated cost, scrollable">
+        <div className="custom-scrollbar max-h-72 overflow-auto" tabIndex={0} aria-label="Daily estimated cost, scrollable">
           <table className={tableClass} aria-label="Daily estimated cost">
             <thead className="sticky top-0 bg-surface">
               <tr><th scope="col">UTC date</th><th scope="col">Known estimate</th><th scope="col">Unpriced attempts</th></tr>
@@ -193,9 +194,9 @@ function UsageMetrics({ summary }: { summary: UsageSummary }) {
                   <td className="whitespace-nowrap">{day}</td>
                   <td>
                     {cost === null ? (unpriced > 0 ? "Unavailable" : "No attempts") : usd.format(cost)}
-                    {cost !== null && maxCost > 0 && (
-                      <div className="mt-1 h-1 w-full rounded bg-primary/10" aria-hidden="true">
-                        <div className="h-full rounded bg-primary" style={{ width: `${cost / maxCost * 100}%` }} />
+                    {pricedDayCount >= 2 && cost !== null && maxCost > 0 && (
+                      <div className="mt-1 h-1 max-w-[160px] rounded bg-surface-hover" aria-hidden="true">
+                        <div className="h-full rounded bg-muted" style={{ width: `${cost / maxCost * 100}%` }} />
                       </div>
                     )}
                   </td>
@@ -257,7 +258,7 @@ export default function AiUsagePanel() {
     <section aria-labelledby="ai-analytics" className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 id="ai-analytics" className="text-xl font-extrabold text-foreground">AI usage</h2>
+          <h2 id="ai-analytics" className="text-xl font-medium text-foreground">AI usage</h2>
           <p className="text-sm text-muted">The selected window includes today (UTC).</p>
         </div>
         <label className="flex items-center gap-2 text-sm font-semibold">

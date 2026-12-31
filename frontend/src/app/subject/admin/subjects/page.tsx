@@ -10,14 +10,20 @@ import {
 } from "@/app/lib/api/subjects";
 import { ACADEMIC_YEARS, getYearLabel } from "@/app/lib/subject-config";
 import { revalidateContentCache } from "@/app/actions/cache";
-import { ArrowLeft, Plus, Pencil, Trash2, X, BookOpen, Layers, GitBranch } from "lucide-react";
+import { ArrowLeft, Plus, Pencil, Trash2, X, Layers, GitBranch } from "lucide-react";
 import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
+import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import { InlineSpinner } from "@/components/layout/SharedLayouts";
 import ErrorBoundary from "@/components/ui/ErrorBoundary";
 import { useNotifications } from "@/app/context/NotificationsContext";
 
 const offeringKey = (o: Offering) => `${o.branch_id ?? "all"}-${o.year}`;
+
+type PendingDelete =
+  | { type: "subject"; item: Subject }
+  | { type: "branch"; item: Branch }
+  | { type: "module"; item: Module };
 
 function AdminSubjectsContent() {
   const [subjects, setSubjects] = useState<Subject[]>([]);
@@ -56,6 +62,7 @@ function AdminSubjectsContent() {
   const [filterYear, setFilterYear] = useState<number | null>(null);
 
   const [isProcessing, setIsProcessing] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<PendingDelete | null>(null);
 
   useEffect(() => {
     loadSubjects();
@@ -128,8 +135,11 @@ function AdminSubjectsContent() {
     }
   };
 
-  const handleDeleteSubject = async (subject: Subject) => {
-    if (!confirm(`Are you sure you want to delete ${subject.name}?`)) return;
+  const handleDeleteSubject = (subject: Subject) => {
+    setPendingDelete({ type: "subject", item: subject });
+  };
+
+  const confirmDeleteSubject = async (subject: Subject) => {
     setIsProcessing(true);
     try {
       await deleteSubject(subject.id, subject.name);
@@ -144,6 +154,7 @@ function AdminSubjectsContent() {
       setToast({ open: true, message: e.message || "Failed to delete subject", type: "error" });
     } finally {
       setIsProcessing(false);
+      setPendingDelete(null);
     }
   };
 
@@ -223,8 +234,11 @@ function AdminSubjectsContent() {
     }
   };
 
-  const handleDeleteBranch = async (branch: Branch) => {
-    if (!confirm(`Are you sure you want to delete ${branch.code}?`)) return;
+  const handleDeleteBranch = (branch: Branch) => {
+    setPendingDelete({ type: "branch", item: branch });
+  };
+
+  const confirmDeleteBranch = async (branch: Branch) => {
     setIsProcessing(true);
     try {
       await deleteBranch(branch.id);
@@ -236,6 +250,7 @@ function AdminSubjectsContent() {
       setToast({ open: true, message: e.message || "Failed to delete branch", type: "error" });
     } finally {
       setIsProcessing(false);
+      setPendingDelete(null);
     }
   };
 
@@ -275,9 +290,13 @@ function AdminSubjectsContent() {
     }
   };
 
-  const handleDeleteModule = async (module: Module) => {
+  const handleDeleteModule = (module: Module) => {
     if (!selectedSubject) return;
-    if (!confirm(`Are you sure you want to delete Module ${module.module_number}?`)) return;
+    setPendingDelete({ type: "module", item: module });
+  };
+
+  const confirmDeleteModule = async (module: Module) => {
+    if (!selectedSubject) return;
     setIsProcessing(true);
     try {
       await deleteModule(module.id, selectedSubject.name, module.module_number);
@@ -288,7 +307,15 @@ function AdminSubjectsContent() {
       setToast({ open: true, message: e.message || "Failed to delete module", type: "error" });
     } finally {
       setIsProcessing(false);
+      setPendingDelete(null);
     }
+  };
+
+  const handleConfirmPendingDelete = async () => {
+    if (!pendingDelete) return;
+    if (pendingDelete.type === "subject") await confirmDeleteSubject(pendingDelete.item);
+    else if (pendingDelete.type === "branch") await confirmDeleteBranch(pendingDelete.item);
+    else await confirmDeleteModule(pendingDelete.item);
   };
 
   const openAddModule = () => {
@@ -309,26 +336,19 @@ function AdminSubjectsContent() {
 
   return (
     <div className="animate-fade-up mx-auto w-full max-w-6xl space-y-8 pb-12">
-      <div className="flex items-center justify-between">
-        <Link href="/subject/admin/inbox" className="motion-hover inline-flex items-center gap-2 text-xs font-semibold text-muted hover:text-primary">
-          <ArrowLeft size={14} /> Back to Inbox
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href="/subject/admin/inbox" className="motion-hover inline-flex items-center gap-2 text-xs font-medium text-muted hover:text-foreground">
+          <ArrowLeft size={14} strokeWidth={1.5} aria-hidden="true" /> Back to inbox
         </Link>
-        <Link href="/portal-admin/analytics" className="motion-hover inline-flex items-center gap-2 rounded-xl bg-primary/10 px-4 py-2 text-xs font-bold text-primary hover:bg-primary/20">
-          View Analytics
+        <Link href="/portal-admin/analytics" className="motion-hover inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:bg-surface-hover">
+          View analytics
         </Link>
       </div>
 
-      <section className="premium-transition flex items-center gap-4 rounded-3xl border border-primary/20 bg-primary/5 p-6">
-        <div className="premium-transition flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-          <BookOpen size={24} />
-        </div>
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-foreground">Content Management</h1>
-          <p className="mt-0.5 text-xs font-semibold tracking-wider text-primary">
-            Manage branches, subjects, and their respective modules.
-          </p>
-        </div>
-      </section>
+      <header className="border-b border-border pb-5">
+        <h1 className="font-display text-3xl font-normal tracking-[-0.02em] text-foreground sm:text-4xl">Content management</h1>
+        <p className="mt-1 text-sm text-muted sm:text-base">Manage branches, subjects, and modules.</p>
+      </header>
 
       {/* Branches */}
       <div className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
@@ -352,12 +372,22 @@ function AdminSubjectsContent() {
                   <h3 className="font-bold text-foreground">{branch.code}</h3>
                   <p className="truncate text-xs text-muted">{branch.name}</p>
                 </div>
-                <div className="flex shrink-0 items-center gap-1">
-                  <button onClick={() => openEditBranch(branch)} className="motion-hover p-2 text-muted hover:text-primary" title="Edit">
-                    <Pencil size={14} />
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    onClick={() => openEditBranch(branch)}
+                    aria-label={`Edit ${branch.code}`}
+                    className="motion-hover inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-surface-hover hover:text-foreground"
+                    title="Edit"
+                  >
+                    <Pencil size={14} strokeWidth={1.5} />
                   </button>
-                  <button onClick={() => handleDeleteBranch(branch)} className="motion-hover p-2 text-muted hover:text-destructive" title="Delete">
-                    <Trash2 size={14} />
+                  <button
+                    onClick={() => handleDeleteBranch(branch)}
+                    aria-label={`Delete ${branch.code}`}
+                    className="motion-hover inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-destructive/10 hover:text-destructive"
+                    title="Delete"
+                  >
+                    <Trash2 size={14} strokeWidth={1.5} />
                   </button>
                 </div>
               </div>
@@ -431,12 +461,22 @@ function AdminSubjectsContent() {
                       )}
                     </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1">
-                    <button onClick={(e) => openEditSubject(subject, e)} className="p-2 text-muted hover:text-primary motion-hover" title="Edit">
-                      <Pencil size={14} />
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      onClick={(e) => openEditSubject(subject, e)}
+                      aria-label={`Edit ${subject.name}`}
+                      className="motion-hover inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-surface-hover hover:text-foreground"
+                      title="Edit"
+                    >
+                      <Pencil size={14} strokeWidth={1.5} />
                     </button>
-                    <button onClick={(e) => { e.stopPropagation(); handleDeleteSubject(subject); }} className="p-2 text-muted hover:text-destructive motion-hover" title="Delete">
-                      <Trash2 size={14} />
+                    <button
+                      onClick={(e) => { e.stopPropagation(); handleDeleteSubject(subject); }}
+                      aria-label={`Delete ${subject.name}`}
+                      className="motion-hover inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-destructive/10 hover:text-destructive"
+                      title="Delete"
+                    >
+                      <Trash2 size={14} strokeWidth={1.5} />
                     </button>
                   </div>
                 </div>
@@ -475,12 +515,22 @@ function AdminSubjectsContent() {
                     <h3 className="font-bold text-foreground">Module {module.module_number}</h3>
                     {module.name && <p className="text-xs text-muted">{module.name}</p>}
                   </div>
-                  <div className="flex items-center gap-1">
-                    <button onClick={() => openEditModule(module)} className="p-2 text-muted hover:text-primary motion-hover" title="Edit">
-                      <Pencil size={14} />
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <button
+                      onClick={() => openEditModule(module)}
+                      aria-label={`Edit module ${module.module_number}`}
+                      className="motion-hover inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-surface-hover hover:text-foreground"
+                      title="Edit"
+                    >
+                      <Pencil size={14} strokeWidth={1.5} />
                     </button>
-                    <button onClick={() => handleDeleteModule(module)} className="p-2 text-muted hover:text-destructive motion-hover" title="Delete">
-                      <Trash2 size={14} />
+                    <button
+                      onClick={() => handleDeleteModule(module)}
+                      aria-label={`Delete module ${module.module_number}`}
+                      className="motion-hover inline-flex min-h-9 min-w-9 items-center justify-center rounded-lg text-muted hover:bg-destructive/10 hover:text-destructive"
+                      title="Delete"
+                    >
+                      <Trash2 size={14} strokeWidth={1.5} />
                     </button>
                   </div>
                 </div>
@@ -494,7 +544,7 @@ function AdminSubjectsContent() {
       <Dialog.Root open={isSubjectModalOpen} onOpenChange={setIsSubjectModalOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="motion-modal fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" />
-          <Dialog.Content className="motion-modal fixed top-[50%] left-[50%] z-50 grid max-h-[90vh] w-full max-w-md translate-[-50%] gap-4 overflow-y-auto rounded-2xl bg-surface p-6 shadow-2xl">
+          <Dialog.Content className="motion-modal fixed top-[50%] left-[50%] z-50 grid max-h-[90vh] w-[calc(100%-2rem)] max-w-md translate-[-50%] gap-4 overflow-y-auto rounded-2xl border border-border bg-surface p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <Dialog.Title className="text-xl font-bold text-foreground">
                 {editingSubject ? "Edit Subject" : "Add Subject"}
@@ -559,7 +609,7 @@ function AdminSubjectsContent() {
 
                 <div className="mt-4 space-y-3 border-t border-border pt-3">
                   <div>
-                    <label htmlFor="offering-year" className="mb-1 block text-xs font-bold tracking-[0.06em] text-muted uppercase">Year</label>
+                    <label htmlFor="offering-year" className="mb-1 block text-xs font-medium text-muted">Year</label>
                     <select
                       id="offering-year"
                       value={offeringYear}
@@ -626,7 +676,7 @@ function AdminSubjectsContent() {
       <Dialog.Root open={isBranchModalOpen} onOpenChange={setIsBranchModalOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="motion-modal fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" />
-          <Dialog.Content className="motion-modal fixed top-[50%] left-[50%] z-50 grid w-full max-w-md translate-[-50%] gap-4 rounded-2xl bg-surface p-6 shadow-2xl">
+          <Dialog.Content className="motion-modal fixed top-[50%] left-[50%] z-50 grid w-[calc(100%-2rem)] max-w-md translate-[-50%] gap-4 rounded-2xl border border-border bg-surface p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <Dialog.Title className="text-xl font-bold text-foreground">
                 {editingBranch ? "Edit Branch" : "Add Branch"}
@@ -674,7 +724,7 @@ function AdminSubjectsContent() {
       <Dialog.Root open={isModuleModalOpen} onOpenChange={setIsModuleModalOpen}>
         <Dialog.Portal>
           <Dialog.Overlay className="motion-modal fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" />
-          <Dialog.Content className="motion-modal fixed top-[50%] left-[50%] z-50 grid w-full max-w-md translate-[-50%] gap-4 rounded-2xl bg-surface p-6 shadow-2xl">
+          <Dialog.Content className="motion-modal fixed top-[50%] left-[50%] z-50 grid w-[calc(100%-2rem)] max-w-md translate-[-50%] gap-4 rounded-2xl border border-border bg-surface p-6 shadow-2xl">
             <div className="mb-4 flex items-center justify-between">
               <Dialog.Title className="text-xl font-bold text-foreground">
                 {editingModule ? "Edit Module" : "Add Module"}
@@ -716,6 +766,44 @@ function AdminSubjectsContent() {
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>
+
+      {/* --- ALERT DIALOG: CONFIRM DELETE --- */}
+      <AlertDialog.Root open={pendingDelete !== null} onOpenChange={(open) => { if (!open && !isProcessing) setPendingDelete(null); }}>
+        <AlertDialog.Portal>
+          <AlertDialog.Overlay className="motion-modal fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" />
+          <AlertDialog.Content className="motion-modal fixed top-[50%] left-[50%] z-50 grid w-[calc(100%-2rem)] max-w-md translate-[-50%] gap-4 rounded-2xl border border-border bg-surface p-6 shadow-lg">
+            <AlertDialog.Title className="text-lg font-medium text-foreground">
+              {pendingDelete?.type === "subject" && "Delete subject"}
+              {pendingDelete?.type === "branch" && "Delete branch"}
+              {pendingDelete?.type === "module" && "Delete module"}
+            </AlertDialog.Title>
+            <AlertDialog.Description className="text-sm text-muted">
+              {pendingDelete?.type === "subject" && `Are you sure you want to delete ${pendingDelete.item.name}? This action cannot be undone.`}
+              {pendingDelete?.type === "branch" && `Are you sure you want to delete ${pendingDelete.item.code}? This action cannot be undone.`}
+              {pendingDelete?.type === "module" && `Are you sure you want to delete Module ${pendingDelete.item.module_number}? This action cannot be undone.`}
+            </AlertDialog.Description>
+            <div className="mt-2 flex justify-end gap-2">
+              <AlertDialog.Cancel asChild>
+                <button disabled={isProcessing} className="motion-hover motion-active rounded-lg border border-border bg-surface-hover px-4 py-2 text-sm font-medium text-foreground hover:opacity-90 disabled:opacity-50">
+                  Cancel
+                </button>
+              </AlertDialog.Cancel>
+              <AlertDialog.Action asChild>
+                <button
+                  disabled={isProcessing}
+                  onClick={(e) => {
+                    e.preventDefault();
+                    void handleConfirmPendingDelete();
+                  }}
+                  className="motion-hover motion-active inline-flex items-center gap-2 rounded-lg bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground hover:opacity-90 disabled:opacity-50"
+                >
+                  {isProcessing ? <InlineSpinner label="Deleting" size={14} /> : "Delete"}
+                </button>
+              </AlertDialog.Action>
+            </div>
+          </AlertDialog.Content>
+        </AlertDialog.Portal>
+      </AlertDialog.Root>
 
     </div>
   );

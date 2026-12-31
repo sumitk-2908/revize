@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { ClipboardList, Plus } from "lucide-react";
+import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import { supabase } from "@/app/lib/api/core";
 import { useAuth } from "@/app/context/AuthContext";
 import { useSubjects } from "@/app/hooks/useSubjects";
@@ -32,6 +33,7 @@ function RequestsBoard() {
   const [sort, setSort] = useState<RequestSort>("wanted");
   const [showNewRequest, setShowNewRequest] = useState(false);
   const [showProfileSetup, setShowProfileSetup] = useState(false);
+  const [requestToDelete, setRequestToDelete] = useState<ResourceRequest | null>(null);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data: sess }) => setUserId(sess?.session?.user?.id || ""));
@@ -89,8 +91,7 @@ function RequestsBoard() {
   };
 
   const handleDelete = (request: ResourceRequest) => {
-    if (!window.confirm(`Delete the request "${request.title}"? This cannot be undone.`)) return;
-    deleteRequest.mutate(request.id);
+    setRequestToDelete(request);
   };
 
   return (
@@ -134,17 +135,6 @@ function RequestsBoard() {
               ? "Once an upload answers a request, it shows up here with a link to the resource."
               : "Ask for the notes, PYQs, or tutorials you cannot find. Contributors use this board to decide what to upload next."
           }
-          action={
-            status !== "fulfilled" ? (
-              <button
-                type="button"
-                onClick={openRequestForm}
-                className="motion-hover motion-active inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90"
-              >
-                <Plus size={15} strokeWidth={1.75} aria-hidden="true" /> Request resource
-              </button>
-            ) : undefined
-          }
         />
       ) : (
         <div className="space-y-4">
@@ -177,6 +167,34 @@ function RequestsBoard() {
         onOpenChange={setShowProfileSetup}
         onSuccess={() => setShowNewRequest(true)}
       />
+
+      <AlertDialog.Root open={requestToDelete !== null} onOpenChange={(open) => { if (!open) setRequestToDelete(null); }}>
+        <AlertDialog.Portal>
+          <AlertDialog.Overlay className="motion-modal fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" />
+          <AlertDialog.Content className="motion-modal fixed top-[50%] left-[50%] z-50 grid w-[calc(100%-2rem)] max-w-md translate-[-50%] gap-4 rounded-2xl border border-border bg-surface p-6 shadow-lg">
+            <AlertDialog.Title className="text-lg font-medium text-foreground">Delete request</AlertDialog.Title>
+            <AlertDialog.Description className="text-sm text-muted">
+              Delete the request &ldquo;{requestToDelete?.title}&rdquo;? This cannot be undone.
+            </AlertDialog.Description>
+            <div className="mt-2 flex justify-end gap-2">
+              <AlertDialog.Cancel asChild>
+                <button className="motion-hover motion-active rounded-lg border border-border bg-surface-hover px-4 py-2 text-sm font-medium text-foreground">Cancel</button>
+              </AlertDialog.Cancel>
+              <AlertDialog.Action asChild>
+                <button
+                  onClick={() => {
+                    if (requestToDelete) deleteRequest.mutate(requestToDelete.id);
+                    setRequestToDelete(null);
+                  }}
+                  className="motion-hover motion-active rounded-lg bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground hover:opacity-90"
+                >
+                  Delete request
+                </button>
+              </AlertDialog.Action>
+            </div>
+          </AlertDialog.Content>
+        </AlertDialog.Portal>
+      </AlertDialog.Root>
     </div>
   );
 }

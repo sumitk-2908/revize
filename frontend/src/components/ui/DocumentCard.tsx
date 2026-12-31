@@ -4,7 +4,7 @@ import Link from "next/link";
 import Image from "next/image";
 import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
 import { Bookmark, MoreHorizontal, Trash2, FileText, NotebookPen, FileQuestion, ListChecks, ThumbsUp, BookOpen, type LucideIcon } from "lucide-react";
-import { normalizeTitle } from "@/app/lib/subject-config";
+import { getCategoryLabel, normalizeTitle } from "@/app/lib/subject-config";
 import type { DocumentWithAnalytics } from "@/app/lib/document-types";
 import { subjectSlug as generateSlug, documentPath } from "@/components/layout/utils";
 import { DiscoveryTooltip } from "@/components/ui/DiscoveryTooltip";
@@ -16,16 +16,6 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
   tutorial_sheet: BookOpen,
   syllabus: ListChecks
 };
-
-const CATEGORY_LABELS: Record<string, string> = {
-  notes: "Notes",
-  pyq: "PYQ",
-  tutorial_sheet: "Tutorial Sheet",
-  syllabus: "Syllabus"
-};
-
-const getCategoryLabel = (category: string) =>
-  CATEGORY_LABELS[category] || category.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 
 const getTimeAgo = (dateStr: string | null) => {
   if (!dateStr) return "recently";

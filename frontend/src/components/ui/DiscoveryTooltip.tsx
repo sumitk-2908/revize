@@ -21,6 +21,20 @@ export function DiscoveryTooltip({
   align = "center",
 }: DiscoveryTooltipProps) {
   const { isVisible, dismiss } = useDiscovery(featureKey);
+  const [dialogOpen, setDialogOpen] = React.useState(false);
+
+  // A forced-open tooltip can consume Escape before a portalled Radix dialog.
+  // Pause the hint without recording a dismissal or remounting its trigger.
+  React.useEffect(() => {
+    if (!isVisible) return;
+    const syncDialog = () => setDialogOpen(Boolean(
+      document.body.querySelector(':scope > [role="dialog"], :scope > [role="alertdialog"]'),
+    ));
+    syncDialog();
+    const observer = new MutationObserver(syncDialog);
+    observer.observe(document.body, { childList: true });
+    return () => observer.disconnect();
+  }, [isVisible]);
 
   // If not visible, just return the children to avoid unnecessary DOM overhead
   if (!isVisible) {
@@ -28,7 +42,7 @@ export function DiscoveryTooltip({
   }
 
   return (
-    <Tooltip.Root open={true}>
+    <Tooltip.Root open={!dialogOpen}>
       <Tooltip.Trigger asChild>
         {children}
       </Tooltip.Trigger>

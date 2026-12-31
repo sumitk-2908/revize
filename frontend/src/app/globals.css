@@ -783,13 +783,13 @@ body {
 
 #pdf-progress-range::-webkit-slider-runnable-track {
   height: 2px;
-  background: rgb(63 63 70);
+  background: transparent;
 }
 
 #pdf-progress-range::-webkit-slider-thumb {
-  width: 8px;
-  height: 8px;
-  margin-top: -3px;
+  width: 6px;
+  height: 6px;
+  margin-top: -2px;
   appearance: none;
   -webkit-appearance: none;
   border: 0;
@@ -799,12 +799,12 @@ body {
 
 #pdf-progress-range::-moz-range-track {
   height: 2px;
-  background: rgb(63 63 70);
+  background: transparent;
 }
 
 #pdf-progress-range::-moz-range-thumb {
-  width: 8px;
-  height: 8px;
+  width: 6px;
+  height: 6px;
   border: 0;
   border-radius: 9999px;
   background: var(--ribbon);

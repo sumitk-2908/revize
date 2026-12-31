@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { forwardRef, useEffect, useRef, useState } from "react";
+import * as AlertDialog from "@radix-ui/react-alert-dialog";
 import Image from "next/image";
 import Link from "next/link";
 import {
@@ -17,7 +18,6 @@ import ErrorBoundary from "@/components/ui/ErrorBoundary";
 import { CommandPalette } from "@/components/layout/CommandPalette";
 import { DiscoveryTooltip } from "@/components/ui/DiscoveryTooltip";
 import { supabase } from "@/app/lib/api/core";
-import { forwardRef } from "react";
 
 const SearchTrigger = forwardRef<HTMLButtonElement, { onOpen: () => void; isMac: boolean; open: boolean }>(
   ({ onOpen, isMac, open, ...props }, ref) => (
@@ -95,10 +95,17 @@ export const TopBar = () => {
   const { unreadCount, setShowNotifications, showNotifications, notifications, setNotifications, handleMarkAsRead } = useNotifications();
 
   const [isCommandOpen, setIsCommandOpen] = useState(false);
+  const [isClearReadOpen, setIsClearReadOpen] = useState(false);
+  const [isClearingRead, setIsClearingRead] = useState(false);
+  const [clearReadFailed, setClearReadFailed] = useState(false);
+  const notificationsButtonRef = useRef<HTMLButtonElement>(null);
+  const clearReadButtonRef = useRef<HTMLButtonElement>(null);
   const [isMac] = useState(() => typeof navigator !== "undefined" && navigator.platform.toLowerCase().includes("mac"));
 
   useEffect(() => {
     const handleShortcut = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || isClearReadOpen) return;
+
       const isCmdK = (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k";
       const targetNodeName = (event.target as HTMLElement)?.nodeName;
       const isSlash = event.key === "/" && targetNodeName !== "INPUT" && targetNodeName !== "TEXTAREA";
@@ -116,13 +123,41 @@ export const TopBar = () => {
 
     window.addEventListener("keydown", handleShortcut);
     return () => window.removeEventListener("keydown", handleShortcut);
-  }, [showNotifications, setShowNotifications]);
+  }, [isClearReadOpen, showNotifications, setShowNotifications]);
 
   useEffect(() => {
     const openPalette = () => setIsCommandOpen(true);
     window.addEventListener("open-command-palette", openPalette);
     return () => window.removeEventListener("open-command-palette", openPalette);
   }, []);
+
+  const clearReadNotifications = async () => {
+    if (isClearingRead) return;
+
+    setIsClearingRead(true);
+    setClearReadFailed(false);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        setClearReadFailed(true);
+        return;
+      }
+
+      const { error } = await supabase
+        .from("notifications")
+        .delete()
+        .eq("user_id", session.user.id)
+        .eq("is_read", true);
+      if (error) throw error;
+
+      setNotifications(previous => previous.filter(notification => !notification.is_read));
+      setIsClearReadOpen(false);
+    } catch {
+      setClearReadFailed(true);
+    } finally {
+      setIsClearingRead(false);
+    }
+  };
 
   return (
     <header className="sticky top-0 z-40 border-b border-border bg-surface">
@@ -169,72 +204,114 @@ export const TopBar = () => {
           </button>
 
           {(isAdmin || isStudent) && (
-            <div className="relative hidden md:block">
-              <button
-                aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
-                aria-haspopup="dialog"
-                aria-expanded={showNotifications}
-                onClick={() => setShowNotifications(!showNotifications)}
-                className="motion-hover relative flex size-9 items-center justify-center rounded-lg border border-border text-muted hover:bg-surface-hover hover:text-foreground"
-              >
-                <Bell size={16} strokeWidth={1.5} aria-hidden="true" />
-                {unreadCount > 0 && (
-                  <span aria-hidden="true" className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-ribbon font-mono text-[10px] font-medium text-ribbon-foreground ring-2 ring-surface tabular-nums">
-                    {unreadCount > 9 ? "9+" : unreadCount}
-                  </span>
-                )}
-              </button>
-              {showNotifications && (
-                <>
-                  <div className="fixed inset-0 z-40" onClick={() => setShowNotifications(false)} />
-                  <ErrorBoundary title="Notifications could not load" className="m-2" message="Notifications panel hit an unexpected problem.">
-                    <div
-                      role="dialog"
-                      aria-label="Notifications"
-                      aria-modal="false"
-                      className="animate-in slide-in-from-top-2 motion-dropdown absolute top-11 -right-2 z-50 w-[320px] max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-surface shadow-[0_8px_24px_rgba(17,17,19,0.08)] sm:right-0 sm:w-80"
-                    >
-                      <div className="flex items-center justify-between border-b border-border px-4 py-3">
-                        <p className="text-sm font-medium text-foreground">Notifications</p>
-                        <div className="flex items-center gap-2">
-                          {notifications.some((n) => n.is_read) && (
-                            <button
-                              aria-label="Clear read notifications"
-                              onClick={async () => {
-                                if (window.confirm("Clear all read notifications?")) {
-                                  const { data: sess } = await supabase.auth.getSession();
-                                  if (sess?.session?.user) {
-                                    const { error } = await supabase.from('notifications').delete().eq('user_id', sess.session.user.id).eq('is_read', true);
-                                    if (!error) setNotifications(prev => prev.filter(n => !n.is_read));
-                                  }
-                                }
-                              }}
-                              className="text-xs font-medium text-destructive transition-opacity hover:opacity-80"
-                            >Clear read</button>
+            <AlertDialog.Root
+              open={isClearReadOpen}
+              onOpenChange={(open) => {
+                if (isClearingRead) return;
+                if (open) setClearReadFailed(false);
+                setIsClearReadOpen(open);
+              }}
+            >
+              <div className="relative hidden md:block">
+                <button
+                  ref={notificationsButtonRef}
+                  type="button"
+                  aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
+                  aria-haspopup="dialog"
+                  aria-expanded={showNotifications}
+                  onClick={() => setShowNotifications(!showNotifications)}
+                  className="motion-hover relative flex size-9 items-center justify-center rounded-lg border border-border text-muted hover:bg-surface-hover hover:text-foreground"
+                >
+                  <Bell size={16} strokeWidth={1.5} aria-hidden="true" />
+                  {unreadCount > 0 && (
+                    <span aria-hidden="true" className="absolute -top-1 -right-1 flex size-4 items-center justify-center rounded-full bg-ribbon font-mono text-[10px] font-medium text-ribbon-foreground ring-2 ring-surface tabular-nums">
+                      {unreadCount > 9 ? "9+" : unreadCount}
+                    </span>
+                  )}
+                </button>
+                {showNotifications && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setShowNotifications(false)} />
+                    <ErrorBoundary title="Notifications could not load" className="m-2" message="Notifications panel hit an unexpected problem.">
+                      <div
+                        role="dialog"
+                        aria-label="Notifications"
+                        aria-modal="false"
+                        className="animate-in slide-in-from-top-2 motion-dropdown absolute top-11 -right-2 z-50 w-[320px] max-w-[calc(100vw-2rem)] rounded-2xl border border-border bg-surface shadow-[0_8px_24px_rgba(17,17,19,0.08)] sm:right-0 sm:w-80"
+                      >
+                        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+                          <p className="text-sm font-medium text-foreground">Notifications</p>
+                          <div className="flex items-center gap-2">
+                            {notifications.some((n) => n.is_read) && (
+                              <AlertDialog.Trigger asChild>
+                                <button
+                                  ref={clearReadButtonRef}
+                                  type="button"
+                                  aria-label="Clear read notifications"
+                                  className="text-xs font-medium text-destructive transition-opacity hover:opacity-80"
+                                >Clear read</button>
+                              </AlertDialog.Trigger>
+                            )}
+                            {unreadCount > 0 && <span className="font-mono text-xs text-ribbon-text tabular-nums">{unreadCount} new</span>}
+                          </div>
+                        </div>
+                        <div className="max-h-80 space-y-1 overflow-y-auto p-2">
+                          {notifications.length === 0 ? (
+                            <p className="p-4 text-center text-sm text-muted">You are all caught up</p>
+                          ) : (
+                            notifications.map((notif) => (
+                              <div key={notif.id} onClick={() => handleMarkAsRead(notif.id, notif.is_read ?? false)} className={`flex cursor-pointer flex-col gap-1 rounded-lg p-3 transition-colors hover:bg-surface-hover ${!notif.is_read ? "bg-accent" : ""}`}>
+                                <div className="flex items-start justify-between gap-2">
+                                  <p className={`text-sm ${!notif.is_read ? "font-medium text-foreground" : "text-muted"}`}>{notif.title}</p>
+                                  {!notif.is_read ? <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-ribbon" /> : <CheckCheck size={14} strokeWidth={1.5} className="mt-0.5 shrink-0 text-subtle" />}
+                                </div>
+                                <p className="text-xs leading-relaxed text-muted">{notif.message}</p>
+                              </div>
+                            ))
                           )}
-                          {unreadCount > 0 && <span className="font-mono text-xs text-ribbon-text tabular-nums">{unreadCount} new</span>}
                         </div>
                       </div>
-                      <div className="max-h-80 space-y-1 overflow-y-auto p-2">
-                        {notifications.length === 0 ? (
-                          <p className="p-4 text-center text-sm text-muted">You are all caught up</p>
-                        ) : (
-                          notifications.map((notif) => (
-                            <div key={notif.id} onClick={() => handleMarkAsRead(notif.id, notif.is_read ?? false)} className={`flex cursor-pointer flex-col gap-1 rounded-lg p-3 transition-colors hover:bg-surface-hover ${!notif.is_read ? "bg-accent" : ""}`}>
-                              <div className="flex items-start justify-between gap-2">
-                                <p className={`text-sm ${!notif.is_read ? "font-medium text-foreground" : "text-muted"}`}>{notif.title}</p>
-                                {!notif.is_read ? <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-ribbon" /> : <CheckCheck size={14} strokeWidth={1.5} className="mt-0.5 shrink-0 text-subtle" />}
-                              </div>
-                              <p className="text-xs leading-relaxed text-muted">{notif.message}</p>
-                            </div>
-                          ))
-                        )}
-                      </div>
-                    </div>
-                  </ErrorBoundary>
-                </>
-              )}
-            </div>
+                    </ErrorBoundary>
+                  </>
+                )}
+              </div>
+              <AlertDialog.Portal>
+                <AlertDialog.Overlay className="motion-modal fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" />
+                <AlertDialog.Content
+                  className="motion-modal fixed top-1/2 left-1/2 z-50 grid w-11/12 max-w-md -translate-1/2 gap-4 rounded-2xl border border-border bg-surface p-6 shadow-lg"
+                  onCloseAutoFocus={(event) => {
+                    event.preventDefault();
+                    (clearReadButtonRef.current ?? notificationsButtonRef.current)?.focus();
+                  }}
+                >
+                  <AlertDialog.Title className="text-lg font-medium text-foreground">Clear read notifications?</AlertDialog.Title>
+                  <AlertDialog.Description className="text-sm text-muted">
+                    This permanently removes all notifications you’ve read.
+                  </AlertDialog.Description>
+                  {clearReadFailed && <p role="alert" className="text-sm text-destructive">Could not clear read notifications. Try again.</p>}
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <AlertDialog.Cancel asChild>
+                      <button type="button" disabled={isClearingRead} className="motion-hover motion-active rounded-lg border border-border bg-surface-hover px-4 py-2 text-sm font-medium text-foreground disabled:opacity-50">
+                        Cancel
+                      </button>
+                    </AlertDialog.Cancel>
+                    <AlertDialog.Action asChild>
+                      <button
+                        type="button"
+                        aria-disabled={isClearingRead}
+                        onClick={(event) => {
+                          event.preventDefault();
+                          void clearReadNotifications();
+                        }}
+                        className="motion-hover motion-active rounded-lg bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground hover:opacity-90 aria-disabled:opacity-50"
+                      >
+                        {isClearingRead ? "Clearing…" : "Clear read"}
+                      </button>
+                    </AlertDialog.Action>
+                  </div>
+                </AlertDialog.Content>
+              </AlertDialog.Portal>
+            </AlertDialog.Root>
           )}
 
           {(isAdmin || isStudent) ? (
@@ -255,7 +332,7 @@ export const TopBar = () => {
                 </button>
               </DiscoveryTooltip>
               <div className="hidden sm:block">
-                <ProfileDropdown userName={uploadedBy || (isAdmin ? "Admin" : "Student")} userEmail={currentUserEmail} onLogout={handleLogout} />
+                <ProfileDropdown userName={uploadedBy || (isAdmin ? "Admin" : "Student")} userEmail={currentUserEmail} isAdmin={isAdmin} onLogout={handleLogout} />
               </div>
             </div>
           ) : (

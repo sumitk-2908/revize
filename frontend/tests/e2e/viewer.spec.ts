@@ -37,7 +37,7 @@ test.describe('PDF Viewer Flow', () => {
       await searchInput.fill('the');
       await expect(page.getByRole('button', { name: 'Next search result' })).toBeVisible();
       await page.keyboard.press('Escape');
-      await expect(searchInput).toHaveValue('');
+      await expect(searchInput).toBeHidden();
 
       const progress = page.getByRole('slider', { name: 'Page progress' });
       const progressTrack = page.getByLabel('Reading progress');

@@ -7,7 +7,7 @@ import {
   ThumbsUp, Flag, BookOpen, List, Keyboard, Columns3, Map,
   Download, File as FileIcon, FileText, FileSpreadsheet, Presentation,
   ChevronDown, Moon, Sun, Printer, Highlighter, StickyNote,
-  PenLine, Bookmark, PanelLeft, RotateCcw
+  PenLine, Bookmark, MoreHorizontal, PanelLeft, RotateCcw
 } from "lucide-react";
 import { useRouter } from 'next/navigation';
 import NextImage from "next/image";
@@ -34,7 +34,9 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   import.meta.url,
 ).toString();
 
-const TOOLBAR_BUTTON = "motion-hover motion-active inline-flex size-8 shrink-0 items-center justify-center rounded-md text-zinc-300 outline-none hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-35 data-[state=open]:bg-white/10 data-[state=open]:text-white";
+const TOOLBAR_BUTTON_BASE = "motion-hover motion-active size-8 shrink-0 items-center justify-center rounded-lg text-muted outline-none hover:bg-surface-hover hover:text-foreground disabled:pointer-events-none disabled:opacity-35 data-[state=open]:bg-surface-hover data-[state=open]:text-foreground";
+const TOOLBAR_BUTTON = `inline-flex ${TOOLBAR_BUTTON_BASE}`;
+const HUD_BUTTON = "motion-hover motion-active inline-flex size-8 shrink-0 items-center justify-center rounded-md text-zinc-300 outline-none hover:bg-white/10 hover:text-white disabled:pointer-events-none disabled:opacity-35 data-[state=open]:bg-white/10 data-[state=open]:text-white focus-visible:ring-white focus-visible:ring-offset-zinc-900";
 
 function ToolTip({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -57,7 +59,13 @@ const UNSUPPORTED_ICONS: Record<string, typeof FileIcon> = {
   pptx: Presentation,
 };
 
-export default function PDFViewerClient({ documentMeta }: { documentMeta: any }) {
+export default function PDFViewerClient({
+  documentMeta,
+  className = "h-[calc(100vh-6rem)]",
+}: {
+  documentMeta: any;
+  className?: string;
+}) {
   const router = useRouter();
   const logStudySessionMutation = useLogStudySessionMutation();
   // `mutateAsync` is bound once by the mutation observer, so it is stable enough
@@ -95,6 +103,11 @@ export default function PDFViewerClient({ documentMeta }: { documentMeta: any })
   // A scale of 1 with the responsive width prop is the fit-to-width baseline.
   const [scale, setScale] = useState<number>(1.0);
   const [containerWidth, setContainerWidth] = useState<number>(0);
+  // `containerRef` has `p-4` (32px horizontal padding), and `clientWidth` includes
+  // padding. Subtract padding plus a small margin so fit-to-width (scale === 1)
+  // never triggers a horizontal scrollbar inside the PDF viewport.
+  const basePageWidth = Math.max(0, Math.floor((containerWidth - 32) * 0.98));
+  const renderedPageWidth = Math.max(0, Math.floor(basePageWidth * scale));
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isHudVisible, setIsHudVisible] = useState(true);
   const [isOutlineOpen, setIsOutlineOpen] = useState(false);
@@ -107,6 +120,7 @@ export default function PDFViewerClient({ documentMeta }: { documentMeta: any })
   const [note, setNote] = useState('');
   const [pageJump, setPageJump] = useState("1");
   const containerRef = useRef<HTMLDivElement>(null);
+  const viewerRef = useRef<HTMLDivElement>(null);
   const fullscreenRef = useRef<HTMLDivElement>(null);
   const fullscreenTriggerRef = useRef<HTMLButtonElement>(null);
 
@@ -122,7 +136,7 @@ export default function PDFViewerClient({ documentMeta }: { documentMeta: any })
     // First guess only — each page reports its real height through
     // measureElement once rendered. `scale` belongs here because react-pdf
     // renders a page at width * scale, so zooming changes every row's height.
-    estimateSize: () => (containerWidth * 0.95 * scale * 1.414) + 16, // A4 aspect ratio + margin
+    estimateSize: () => Math.ceil(basePageWidth * scale * 1.414) + 16, // A4 aspect ratio + margin
     overscan: 2,
   });
 
@@ -146,6 +160,7 @@ export default function PDFViewerClient({ documentMeta }: { documentMeta: any })
 
   const pdfSearch = usePdfTextSearch(pdfDocument);
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const pendingSearchFocusRef = useRef(false);
   const [copied, setCopied] = useState(false);
   const hasTrackedView = useRef(false);
   const isDownloading = useRef(false);
@@ -529,6 +544,11 @@ export default function PDFViewerClient({ documentMeta }: { documentMeta: any })
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      // Portalled dialogs, menus and the study pane own their keyboard events.
+      // A discovery tooltip may also consume Escape while search has focus.
+      const closingSearch = e.key === 'Escape' && e.target === searchInputRef.current;
+      if ((e.defaultPrevented && !closingSearch) || (e.target instanceof Node && e.target !== document.body &&
+          e.target !== document && !viewerRef.current?.contains(e.target))) return;
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && isPdf) {
         e.preventDefault();
         setIsSearchOpen(true);
@@ -551,18 +571,15 @@ export default function PDFViewerClient({ documentMeta }: { documentMeta: any })
         if (canZoom) setScale(s => Math.max(s - 0.2, 0.6));
       } else if (e.key.toLowerCase() === 'f' && canZoom && !e.ctrlKey && !e.metaKey) {
         setIsFullscreen(open => !open);
-      } else if (e.key === 'Escape' && !isFullscreen) {
-        if (pdfSearch.query) {
-          pdfSearch.setQuery('');
-          searchInputRef.current?.blur();
-        } else {
-          router.back();
-        }
+      } else if (e.key === 'Escape' && !isFullscreen && isSearchOpen) {
+        pdfSearch.setQuery('');
+        setIsSearchOpen(false);
+        searchInputRef.current?.blur();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [changePage, router, isPdf, canZoom, isFullscreen, pdfSearch]);
+  }, [changePage, isSearchOpen, isPdf, canZoom, isFullscreen, pdfSearch]);
 
   const navigateSearch = useCallback((direction: 'next' | 'prev') => {
     const match = direction === 'next' ? pdfSearch.next() : pdfSearch.prev();
@@ -603,8 +620,8 @@ export default function PDFViewerClient({ documentMeta }: { documentMeta: any })
     window.open(buildViewInNewTabHref(documentMeta.file_url), "_blank", "noopener,noreferrer");
   };
 
-  const handleDownloadClick = async (e: React.MouseEvent) => {
-    e.preventDefault();
+  const handleDownloadClick = async (e?: React.MouseEvent) => {
+    e?.preventDefault();
     if (!(await ensureDownloadAuth())) return;
     if (isDownloading.current || !documentMeta?.file_url) return;
 
@@ -703,74 +720,410 @@ export default function PDFViewerClient({ documentMeta }: { documentMeta: any })
       aria-label={isFullscreen ? `Reading ${documentMeta.title}` : undefined}
       className={`${isFullscreen
         ? "fixed inset-0 z-50 flex h-screen w-screen flex-col overflow-hidden bg-black/90 p-0 backdrop-blur-sm"
-        : "flex h-[calc(100vh-6rem)] w-full flex-col overflow-hidden rounded-3xl border border-border bg-surface shadow-sm"} ${isReadingDark ? 'pdf-reading-dark' : ''}`}
+        : `flex ${className} w-full flex-col overflow-hidden rounded-2xl border border-border bg-surface shadow-sm`} ${isReadingDark ? 'pdf-reading-dark' : ''}`}
     >
-      <div className={isFullscreen ? "relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface" : "flex min-h-0 flex-1 flex-col overflow-hidden"}>
+      <div ref={viewerRef} className={isFullscreen ? "relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface" : "@container flex min-h-0 flex-1 flex-col overflow-hidden"}>
         <Tooltip.Provider>
           {!isFullscreen && (
-            <>
-              <header className="flex h-[72px] shrink-0 items-center justify-between border-b border-white/10 bg-zinc-900 px-4 text-white sm:px-6">
-                <div className="flex min-w-0 items-center gap-3">
-                  <ToolTip label="Go back"><button aria-label="Go back" onClick={() => router.back()} className={TOOLBAR_BUTTON}><ArrowLeft size={19} /></button></ToolTip>
-                  <h2 className="truncate text-sm font-extrabold sm:text-base">{documentMeta.title}</h2>
-                </div>
-                <div className="flex shrink-0 items-center gap-1 sm:gap-2">
-                  <ToolTip label={userRating ? "Remove upvote" : "Upvote document"}><button aria-label={userRating ? "Remove upvote" : "Upvote document"} aria-pressed={userRating === true} onClick={handleToggleUpvote} className={`${TOOLBAR_BUTTON} ${userRating ? 'bg-success/15 text-success hover:bg-success/25' : ''}`}><ThumbsUp size={18} className={userRating ? 'fill-success' : ''} /></button></ToolTip>
-                  <ToolTip label="Report an issue"><button aria-label="Report document" onClick={() => setIsFlagModalOpen(true)} className={TOOLBAR_BUTTON}><Flag size={18} /></button></ToolTip>
-                  <DropdownMenu.Root><ToolTip label="Share"><DropdownMenu.Trigger asChild><button aria-label="Share document" className={TOOLBAR_BUTTON}><Share2 size={18} /></button></DropdownMenu.Trigger></ToolTip><DropdownMenu.Portal><DropdownMenu.Content className="z-50 min-w-36 overflow-hidden rounded-lg bg-zinc-900 p-1 shadow-xl ring-1 ring-white/10" align="end" sideOffset={6}><DropdownMenu.Item onClick={handleCopyLink} className="flex cursor-pointer items-center gap-2 rounded-md p-2 text-xs font-semibold text-zinc-200 outline-none hover:bg-white/10">{copied ? <Check size={14} className="text-emerald-400" /> : <LinkIcon size={14} />}{copied ? 'Copied' : 'Copy link'}</DropdownMenu.Item><DropdownMenu.Item onClick={handleWhatsAppShare} className="flex cursor-pointer items-center gap-2 rounded-md p-2 text-xs font-semibold text-emerald-400 outline-none hover:bg-white/10">WhatsApp</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>
-                  {canZoom ? <ToolTip label="Fullscreen"><button ref={fullscreenTriggerRef} aria-label="Open in fullscreen reader" onClick={() => setIsFullscreen(true)} className={TOOLBAR_BUTTON}><Maximize size={18} /></button></ToolTip> : <ToolTip label="Open file"><a aria-label="Open file" href={buildViewInNewTabHref(documentMeta?.file_url)} target="_blank" rel="noopener noreferrer" onClick={handleOpenFile} className={TOOLBAR_BUTTON}><Maximize size={18} /></a></ToolTip>}
-                </div>
-              </header>
-
-              <div className="flex min-h-16 shrink-0 flex-wrap items-center justify-center gap-1 border-b border-white/10 bg-zinc-950 px-3 py-2 text-white">
-                {canZoom && <div className="flex shrink-0 items-center gap-1">
-                  <ToolTip label="Zoom out (Ctrl + -)"><button aria-label="Zoom Out" onClick={() => setScale(s => Math.max(s - 0.2, 0.6))} className={TOOLBAR_BUTTON}><ZoomOut size={19} /></button></ToolTip>
-                  <ToolTip label="Zoom presets"><DropdownMenu.Root><DropdownMenu.Trigger asChild><button aria-label="Zoom preset" className="motion-hover flex h-9 min-w-20 items-center justify-center gap-1 rounded-lg px-2 text-sm font-extrabold tabular-nums text-white hover:bg-white/10"><span>{Math.round(scale * 100)}%</span><ChevronDown size={14} /></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content className="z-50 min-w-32 rounded-lg bg-zinc-900 p-1 shadow-xl ring-1 ring-white/10" align="center" sideOffset={5}><DropdownMenu.Item onClick={() => setScale(1)} className="cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-semibold text-zinc-200 outline-none hover:bg-white/10">Fit to width</DropdownMenu.Item>{[0.5, 0.75, 1, 1.5, 2].map(preset => <DropdownMenu.Item key={preset} onClick={() => setScale(preset)} className="cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-semibold text-zinc-200 outline-none hover:bg-white/10">{Math.round(preset * 100)}%</DropdownMenu.Item>)}</DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root></ToolTip>
-                  <ToolTip label="Zoom in (Ctrl + +)"><button aria-label="Zoom In" onClick={() => setScale(s => Math.min(s + 0.2, 2.5))} className={TOOLBAR_BUTTON}><ZoomIn size={19} /></button></ToolTip>
-                </div>}
-                {canZoom && isPdf && <span className="mx-3 h-8 w-px shrink-0 bg-white/10" />}
-                {isPdf && <div className="flex min-w-0 items-center gap-1">
-                  <ToolTip label={isSearchOpen ? "Close search" : "Find in document (Ctrl + F)"}><button aria-label={isSearchOpen ? "Close document search" : "Open document search"} onClick={() => setIsSearchOpen(open => !open)} className={`${TOOLBAR_BUTTON} ${isSearchOpen ? 'bg-white/10 text-white' : ''}`}><Search size={19} /></button></ToolTip>
-                  {isSearchOpen && <div className="flex items-center gap-0.5"><input ref={searchInputRef} autoFocus aria-label="Search document text" value={pdfSearch.query} onChange={(event) => pdfSearch.setQuery(event.target.value)} placeholder="Find" className="motion-focus h-8 w-24 rounded-md border border-white/10 bg-white/10 px-2 text-xs text-white outline-none placeholder:text-zinc-500 sm:w-36" /><span aria-live="polite" className="w-9 text-center text-[10px] tabular-nums text-zinc-400">{pdfSearch.isSearching ? '…' : pdfSearch.query ? `${pdfSearch.matches.length ? pdfSearch.activeIndex + 1 : 0}/${pdfSearch.matches.length}` : ''}</span><button aria-label="Previous search result" disabled={!pdfSearch.matches.length} onClick={() => navigateSearch('prev')} className={TOOLBAR_BUTTON}><ChevronLeft size={14} /></button><button aria-label="Next search result" disabled={!pdfSearch.matches.length} onClick={() => navigateSearch('next')} className={TOOLBAR_BUTTON}><ChevronRight size={14} /></button></div>}
-                  <span className="mx-3 h-8 w-px shrink-0 bg-white/10" />
-                  <ToolTip label="Previous page"><button aria-label="Previous Page" onClick={() => changePage(-1)} disabled={currentPage <= 1} className={TOOLBAR_BUTTON}><ChevronLeft size={19} /></button></ToolTip>
-                  <form onSubmit={submitPageJump} className="flex items-center gap-1.5"><input aria-label="Jump to page" value={pageJump} onChange={event => setPageJump(event.target.value.replace(/[^0-9]/g, ''))} onBlur={commitPageJump} className="h-10 w-14 rounded-lg border border-white/5 bg-white/10 text-center text-sm font-extrabold tabular-nums text-white outline-none focus:bg-white/15" /><span className="text-sm font-semibold tabular-nums text-zinc-400">/ {numPages || '—'}</span></form>
-                  <ToolTip label="Next page"><button aria-label="Next Page" onClick={() => changePage(1)} disabled={currentPage >= numPages} className={TOOLBAR_BUTTON}><ChevronRight size={19} /></button></ToolTip>
-                </div>}
+            <header className="relative z-10 flex h-12 shrink-0 items-center justify-between gap-1.5 border-b border-border bg-surface px-2 text-foreground @md:px-3">
+              {/* Use the reader width because both sidebars can narrow the canvas. */}
+              <div className={`${canZoom ? "hidden @2xl:flex" : "flex"} min-w-0 flex-1 items-center`}>
+                <h2 className="truncate text-sm font-medium text-foreground">{documentMeta.title}</h2>
               </div>
-              {isPdf && <div className="flex h-2 shrink-0 items-center overflow-hidden bg-zinc-950" aria-label="Reading progress"><input id="pdf-progress-range" aria-label="Page progress" type="range" min="1" max={Math.max(1, numPages)} value={currentPage} onChange={(event) => goToPage(Number(event.target.value))} className="h-2 w-full accent-[var(--ribbon)]" /><span className="sr-only">Page {currentPage} of {numPages}</span></div>}
-            </>
+
+              {/* Center: page navigation and zoom controls */}
+              <div className="flex min-w-0 shrink-0 items-center gap-0.5 @md:gap-1">
+                {isPdf && (
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <ToolTip label="Previous page">
+                      <button
+                        type="button"
+                        aria-label="Previous Page"
+                        onClick={() => changePage(-1)}
+                        disabled={currentPage <= 1}
+                        className={`${TOOLBAR_BUTTON} size-7 @md:size-8`}
+                      >
+                        <ChevronLeft size={16} strokeWidth={1.5} />
+                      </button>
+                    </ToolTip>
+                    <form onSubmit={submitPageJump} className="flex items-center gap-1">
+                      <input
+                        aria-label="Jump to page"
+                        value={pageJump}
+                        onChange={(event) => setPageJump(event.target.value.replace(/[^0-9]/g, ''))}
+                        onBlur={commitPageJump}
+                        className="motion-focus h-7 w-9 rounded-md border border-border bg-background text-center font-mono text-xs font-medium tabular-nums text-foreground outline-none focus:border-primary @md:h-8 @md:w-10"
+                      />
+                      <span className="font-mono text-xs tabular-nums text-subtle">/ {numPages || '—'}</span>
+                    </form>
+                    <ToolTip label="Next page">
+                      <button
+                        type="button"
+                        aria-label="Next Page"
+                        onClick={() => changePage(1)}
+                        disabled={currentPage >= numPages}
+                        className={`${TOOLBAR_BUTTON} size-7 @md:size-8`}
+                      >
+                        <ChevronRight size={16} strokeWidth={1.5} />
+                      </button>
+                    </ToolTip>
+                  </div>
+                )}
+
+                {canZoom && isPdf && <span className="mx-1 h-4 w-px shrink-0 bg-border @md:mx-1.5" aria-hidden="true" />}
+
+                {canZoom && (
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <ToolTip label="Zoom out (Ctrl + -)">
+                      <button
+                        type="button"
+                        aria-label="Zoom Out"
+                        onClick={() => setScale((s) => Math.max(s - 0.2, 0.6))}
+                        className={`${TOOLBAR_BUTTON_BASE} hidden @md:inline-flex`}
+                      >
+                        <ZoomOut size={16} strokeWidth={1.5} />
+                      </button>
+                    </ToolTip>
+                    <DropdownMenu.Root modal={false}>
+                      <ToolTip label="Zoom presets">
+                        <DropdownMenu.Trigger asChild>
+                          <button
+                            type="button"
+                            aria-label="Zoom preset"
+                            className="motion-hover flex h-7 min-w-12 items-center justify-center gap-0.5 rounded-lg px-1.5 font-mono text-xs font-medium tabular-nums text-foreground hover:bg-surface-hover @md:h-8 @md:min-w-14 @md:px-2"
+                          >
+                            <span>{Math.round(scale * 100)}%</span>
+                            <ChevronDown size={12} strokeWidth={1.5} className="text-subtle" />
+                          </button>
+                        </DropdownMenu.Trigger>
+                      </ToolTip>
+                      <DropdownMenu.Portal>
+                        <DropdownMenu.Content className="motion-dropdown z-50 min-w-32 rounded-xl border border-border bg-surface p-1 shadow-[0_8px_24px_rgba(17,17,19,0.08)] dark:shadow-none" align="center" sideOffset={6}>
+                          <DropdownMenu.Item onClick={() => setScale(1)} className="cursor-pointer rounded-lg px-2.5 py-1.5 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover">Fit to width</DropdownMenu.Item>
+                          {[0.5, 0.75, 1, 1.5, 2].map((preset) => (
+                            <DropdownMenu.Item key={preset} onClick={() => setScale(preset)} className="cursor-pointer rounded-lg px-2.5 py-1.5 font-mono text-xs text-foreground tabular-nums outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover">{Math.round(preset * 100)}%</DropdownMenu.Item>
+                          ))}
+                        </DropdownMenu.Content>
+                      </DropdownMenu.Portal>
+                    </DropdownMenu.Root>
+                    <ToolTip label="Zoom in (Ctrl + +)">
+                      <button
+                        type="button"
+                        aria-label="Zoom In"
+                        onClick={() => setScale((s) => Math.min(s + 0.2, 2.5))}
+                        className={`${TOOLBAR_BUTTON_BASE} hidden @md:inline-flex`}
+                      >
+                        <ZoomIn size={16} strokeWidth={1.5} />
+                      </button>
+                    </ToolTip>
+                  </div>
+                )}
+              </div>
+
+              {/* Right: inline search, dark-page toggle, download & actions */}
+              <div className="flex shrink-0 items-center gap-0.5">
+                {isPdf && isSearchOpen && (
+                  <div className="flex items-center gap-0.5 @max-5xl:absolute @max-5xl:inset-0 @max-5xl:z-20 @max-5xl:bg-surface @max-5xl:px-2">
+                    <Search size={14} strokeWidth={1.5} className="ml-1 shrink-0 text-subtle @5xl:hidden" aria-hidden="true" />
+                    <input
+                      ref={searchInputRef}
+                      autoFocus
+                      aria-label="Search document text"
+                      value={pdfSearch.query}
+                      onChange={(event) => pdfSearch.setQuery(event.target.value)}
+                      placeholder="Find in document"
+                      className="motion-focus h-8 min-w-0 flex-1 rounded-lg border border-border bg-background px-2 text-xs text-foreground outline-none placeholder:text-subtle focus:border-primary @5xl:w-40 @5xl:flex-none"
+                    />
+                    {(pdfSearch.isSearching || pdfSearch.query) && (
+                      <span aria-live="polite" className="w-9 shrink-0 text-center font-mono text-[10px] tabular-nums text-subtle">
+                        {pdfSearch.isSearching ? '…' : `${pdfSearch.matches.length ? pdfSearch.activeIndex + 1 : 0}/${pdfSearch.matches.length}`}
+                      </span>
+                    )}
+                    <button type="button" aria-label="Previous search result" disabled={!pdfSearch.matches.length} onClick={() => navigateSearch('prev')} className={TOOLBAR_BUTTON}>
+                      <ChevronLeft size={14} strokeWidth={1.5} />
+                    </button>
+                    <button type="button" aria-label="Next search result" disabled={!pdfSearch.matches.length} onClick={() => navigateSearch('next')} className={TOOLBAR_BUTTON}>
+                      <ChevronRight size={14} strokeWidth={1.5} />
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Close document search"
+                      onClick={() => { setIsSearchOpen(false); pdfSearch.setQuery(''); }}
+                      className={`${TOOLBAR_BUTTON} @5xl:hidden`}
+                    >
+                      <X size={15} strokeWidth={1.5} />
+                    </button>
+                  </div>
+                )}
+
+                {isPdf && (
+                  <span className="mx-1 hidden h-4 w-px shrink-0 bg-border @2xl:block" aria-hidden="true" />
+                )}
+
+                {isPdf && (
+                  <ToolTip label={isSearchOpen ? "Close search" : "Find in document (Ctrl + F)"}>
+                    <button
+                      type="button"
+                      aria-label={isSearchOpen ? "Close document search" : "Open document search"}
+                      onClick={() => setIsSearchOpen((open) => !open)}
+                      className={`${TOOLBAR_BUTTON_BASE} ${isSearchOpen ? 'hidden bg-accent text-foreground @5xl:inline-flex' : 'hidden @md:inline-flex'}`}
+                    >
+                      <Search size={16} strokeWidth={1.5} />
+                    </button>
+                  </ToolTip>
+                )}
+
+                {isPdf && (
+                  <ToolTip label={isReadingDark ? "Light page mode" : "Dark page mode"}>
+                    <button
+                      type="button"
+                      aria-label={isReadingDark ? "Use light page mode" : "Use dark page mode"}
+                      aria-pressed={isReadingDark}
+                      onClick={() => setIsReadingDark((value) => !value)}
+                      className={`${TOOLBAR_BUTTON} size-7 @md:size-8 ${isReadingDark ? 'bg-accent text-foreground' : ''}`}
+                    >
+                      {isReadingDark ? <Sun size={16} strokeWidth={1.5} /> : <Moon size={16} strokeWidth={1.5} />}
+                    </button>
+                  </ToolTip>
+                )}
+
+                <span className="mx-1 hidden h-4 w-px shrink-0 bg-border @2xl:block" aria-hidden="true" />
+
+                <ToolTip label="Download">
+                  <button
+                    type="button"
+                    aria-label="Download document"
+                    onClick={handleDownloadClick}
+                    className={`${TOOLBAR_BUTTON_BASE} hidden @xs:inline-flex`}
+                  >
+                    <Download size={16} strokeWidth={1.5} />
+                  </button>
+                </ToolTip>
+
+                <ToolTip label={userRating ? "Remove upvote" : "Upvote document"}>
+                  <button
+                    type="button"
+                    aria-label={userRating ? "Remove upvote" : "Upvote document"}
+                    aria-pressed={userRating === true}
+                    onClick={handleToggleUpvote}
+                    className={`${TOOLBAR_BUTTON_BASE} hidden @2xl:inline-flex ${userRating ? 'bg-success/15 text-success hover:bg-success/25 hover:text-success' : ''}`}
+                  >
+                    <ThumbsUp size={16} strokeWidth={1.5} className={userRating ? 'fill-success' : ''} />
+                  </button>
+                </ToolTip>
+
+                <ToolTip label="Report an issue">
+                  <button
+                    type="button"
+                    aria-label="Report document"
+                    onClick={() => setIsFlagModalOpen(true)}
+                    className={`${TOOLBAR_BUTTON_BASE} hidden @2xl:inline-flex`}
+                  >
+                    <Flag size={16} strokeWidth={1.5} />
+                  </button>
+                </ToolTip>
+
+                <DropdownMenu.Root modal={false}>
+                  <ToolTip label="Share">
+                    <DropdownMenu.Trigger asChild>
+                      <button type="button" aria-label="Share document" className={`${TOOLBAR_BUTTON_BASE} hidden @2xl:inline-flex`}>
+                        <Share2 size={16} strokeWidth={1.5} />
+                      </button>
+                    </DropdownMenu.Trigger>
+                  </ToolTip>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.Content className="motion-dropdown z-50 min-w-36 overflow-hidden rounded-xl border border-border bg-surface p-1 shadow-[0_8px_24px_rgba(17,17,19,0.08)] dark:shadow-none" align="end" sideOffset={6}>
+                      <DropdownMenu.Item onClick={handleCopyLink} className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover">
+                        {copied ? <Check size={14} strokeWidth={1.5} className="text-success" /> : <LinkIcon size={14} strokeWidth={1.5} />}
+                        {copied ? 'Copied' : 'Copy link'}
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item onClick={handleWhatsAppShare} className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-success outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover">
+                        WhatsApp
+                      </DropdownMenu.Item>
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>
+
+                {canZoom ? (
+                  <ToolTip label="Fullscreen">
+                    <button
+                      type="button"
+                      ref={fullscreenTriggerRef}
+                      aria-label="Open in fullscreen reader"
+                      onClick={() => setIsFullscreen(true)}
+                      className={`${TOOLBAR_BUTTON_BASE} hidden @lg:inline-flex`}
+                    >
+                      <Maximize size={16} strokeWidth={1.5} />
+                    </button>
+                  </ToolTip>
+                ) : (
+                  <ToolTip label="Open file">
+                    <a
+                      aria-label="Open file"
+                      href={buildViewInNewTabHref(documentMeta?.file_url)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={handleOpenFile}
+                      className={`${TOOLBAR_BUTTON_BASE} hidden @2xl:inline-flex`}
+                    >
+                      <Maximize size={16} strokeWidth={1.5} />
+                    </a>
+                  </ToolTip>
+                )}
+
+                {/* Keep secondary actions accessible in narrow reader panes */}
+                <DropdownMenu.Root modal={false}>
+                  <DropdownMenu.Trigger asChild>
+                    <button
+                      type="button"
+                      aria-label="More reader actions"
+                      className={`${TOOLBAR_BUTTON_BASE} inline-flex size-7 @md:size-8 @2xl:hidden`}
+                    >
+                      <MoreHorizontal size={16} strokeWidth={1.5} />
+                    </button>
+                  </DropdownMenu.Trigger>
+                  <DropdownMenu.Portal>
+                    <DropdownMenu.Content
+                      align="end"
+                      sideOffset={6}
+                      onCloseAutoFocus={(event) => {
+                        if (pendingSearchFocusRef.current) {
+                          event.preventDefault();
+                          pendingSearchFocusRef.current = false;
+                          requestAnimationFrame(() => searchInputRef.current?.focus());
+                        }
+                      }}
+                      className="motion-dropdown z-50 min-w-44 rounded-xl border border-border bg-surface p-1 shadow-[0_8px_24px_rgba(17,17,19,0.08)] dark:shadow-none"
+                    >
+                      {isPdf && (
+                        <DropdownMenu.Item
+                          onSelect={() => {
+                            pendingSearchFocusRef.current = true;
+                            setIsSearchOpen(true);
+                          }}
+                          className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover"
+                        >
+                          <Search size={14} strokeWidth={1.5} className="text-subtle" />
+                          <span>Find in document</span>
+                        </DropdownMenu.Item>
+                      )}
+                      <DropdownMenu.Item
+                        onSelect={() => { void handleDownloadClick(); }}
+                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover"
+                      >
+                        <Download size={14} strokeWidth={1.5} className="text-subtle" />
+                        <span>Download</span>
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        onSelect={() => { void handleToggleUpvote(); }}
+                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover"
+                      >
+                        <ThumbsUp size={14} strokeWidth={1.5} className={userRating ? 'fill-success text-success' : 'text-subtle'} />
+                        <span>{userRating ? 'Remove upvote' : 'Upvote'}</span>
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        onSelect={handleCopyLink}
+                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover"
+                      >
+                        {copied ? <Check size={14} strokeWidth={1.5} className="text-success" /> : <Share2 size={14} strokeWidth={1.5} className="text-subtle" />}
+                        <span>{copied ? 'Link copied' : 'Copy link'}</span>
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        onSelect={handleWhatsAppShare}
+                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-success outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover"
+                      >
+                        <Share2 size={14} strokeWidth={1.5} />
+                        <span>Share on WhatsApp</span>
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Item
+                        onSelect={() => setIsFlagModalOpen(true)}
+                        className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover"
+                      >
+                        <Flag size={14} strokeWidth={1.5} className="text-subtle" />
+                        <span>Report issue</span>
+                      </DropdownMenu.Item>
+                      <DropdownMenu.Separator className="my-1 h-px bg-border" />
+                      {canZoom ? (
+                        <DropdownMenu.Item
+                          onSelect={() => setIsFullscreen(true)}
+                          className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover"
+                        >
+                          <Maximize size={14} strokeWidth={1.5} className="text-subtle" />
+                          <span>Fullscreen</span>
+                        </DropdownMenu.Item>
+                      ) : (
+                        <DropdownMenu.Item asChild>
+                          <a
+                            href={buildViewInNewTabHref(documentMeta?.file_url)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={handleOpenFile}
+                            className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-xs font-medium text-foreground outline-none hover:bg-surface-hover data-[highlighted]:bg-surface-hover"
+                          >
+                            <Maximize size={14} strokeWidth={1.5} className="text-subtle" />
+                            <span>Open file</span>
+                          </a>
+                        </DropdownMenu.Item>
+                      )}
+                    </DropdownMenu.Content>
+                  </DropdownMenu.Portal>
+                </DropdownMenu.Root>
+              </div>
+
+              {isPdf && (
+                <div
+                  className={`absolute inset-x-0 bottom-0 h-0.5 w-full bg-border ${isSearchOpen ? 'hidden @5xl:block' : ''}`}
+                  aria-label="Reading progress"
+                >
+                  <div
+                    className="pointer-events-none h-full bg-ribbon"
+                    style={{ width: `${numPages > 0 ? Math.min(100, Math.max(0, (currentPage / numPages) * 100)) : 0}%` }}
+                  />
+                  <input
+                    id="pdf-progress-range"
+                    aria-label="Page progress"
+                    type="range"
+                    min="1"
+                    max={Math.max(1, numPages)}
+                    value={currentPage}
+                    onChange={(event) => goToPage(Number(event.target.value))}
+                    className="absolute inset-0 m-0 h-0.5 w-full bg-transparent"
+                  />
+                  <span className="sr-only">Page {currentPage} of {numPages}</span>
+                </div>
+              )}
+            </header>
           )}
 
           {isFullscreen && <header className={`absolute bottom-6 left-1/2 z-40 flex w-[calc(100%-1rem)] max-w-5xl -translate-x-1/2 items-center justify-center gap-1 overflow-x-auto rounded-2xl border border-white/10 bg-zinc-900/80 p-1.5 text-white shadow-2xl backdrop-blur-md transition-opacity duration-300 sm:gap-1.5 sm:rounded-full sm:px-2 ${isHudVisible ? 'opacity-100' : 'pointer-events-none opacity-0'}`}>
             <div className="flex shrink-0 items-center gap-0.5">
-              <ToolTip label="Go back"><button aria-label="Go back" onClick={() => router.back()} className={TOOLBAR_BUTTON}><ArrowLeft size={17} /></button></ToolTip>
-              <ToolTip label="Toggle document outline"><button aria-pressed={isOutlineOpen} aria-label="Toggle document outline" onClick={() => { setIsOutlineOpen(open => !open); setIsAnnotationsOpen(false); }} className={`${TOOLBAR_BUTTON} ${isOutlineOpen ? 'bg-white/15 text-white' : ''}`}><PanelLeft size={16} /></button></ToolTip>
-              {isPdf && <><ToolTip label="Previous page"><button aria-label="Previous Page" onClick={() => changePage(-1)} disabled={currentPage <= 1} className={TOOLBAR_BUTTON}><ChevronLeft size={15} /></button></ToolTip><form onSubmit={submitPageJump} className="flex items-center"><input aria-label="Jump to page" value={pageJump} onChange={event => setPageJump(event.target.value.replace(/[^0-9]/g, ''))} onBlur={commitPageJump} className="h-8 w-9 rounded-md border border-white/10 bg-white/10 text-center text-xs font-bold tabular-nums text-white outline-none focus:bg-white/20" /><span className="px-1 text-xs text-zinc-400">/ {numPages || '—'}</span></form><ToolTip label="Next page"><button aria-label="Next Page" onClick={() => changePage(1)} disabled={currentPage >= numPages} className={TOOLBAR_BUTTON}><ChevronRight size={15} /></button></ToolTip></>}
+              <ToolTip label="Go back"><button aria-label="Go back" onClick={() => router.back()} className={HUD_BUTTON}><ArrowLeft size={17} /></button></ToolTip>
+              <ToolTip label="Toggle document outline"><button aria-pressed={isOutlineOpen} aria-label="Toggle document outline" onClick={() => { setIsOutlineOpen(open => !open); setIsAnnotationsOpen(false); }} className={`${HUD_BUTTON} ${isOutlineOpen ? 'bg-white/15 text-white' : ''}`}><PanelLeft size={16} /></button></ToolTip>
+              {isPdf && <><ToolTip label="Previous page"><button aria-label="Previous Page" onClick={() => changePage(-1)} disabled={currentPage <= 1} className={HUD_BUTTON}><ChevronLeft size={15} /></button></ToolTip><form onSubmit={submitPageJump} className="flex items-center"><input aria-label="Jump to page" value={pageJump} onChange={event => setPageJump(event.target.value.replace(/[^0-9]/g, ''))} onBlur={commitPageJump} className="h-8 w-9 rounded-md border border-white/10 bg-white/10 text-center text-xs font-bold tabular-nums text-white outline-none focus:bg-white/20" /><span className="px-1 text-xs text-zinc-400">/ {numPages || '—'}</span></form><ToolTip label="Next page"><button aria-label="Next Page" onClick={() => changePage(1)} disabled={currentPage >= numPages} className={HUD_BUTTON}><ChevronRight size={15} /></button></ToolTip></>}
             </div>
             <span className="mx-1 h-5 w-px shrink-0 bg-white/15" />
             {canZoom && <div className="flex shrink-0 items-center gap-0.5">
-              <ToolTip label="Zoom out (Ctrl + -)"><button aria-label="Zoom Out" onClick={() => setScale(s => Math.max(s - 0.2, 0.6))} className={TOOLBAR_BUTTON}><ZoomOut size={15} /></button></ToolTip>
+              <ToolTip label="Zoom out (Ctrl + -)"><button aria-label="Zoom Out" onClick={() => setScale(s => Math.max(s - 0.2, 0.6))} className={HUD_BUTTON}><ZoomOut size={15} /></button></ToolTip>
               <ToolTip label="Zoom presets"><DropdownMenu.Root><DropdownMenu.Trigger asChild><button aria-label="Zoom preset" className="motion-hover flex h-8 min-w-14 items-center justify-center gap-1 rounded-md px-1 text-xs font-bold tabular-nums text-zinc-200 hover:bg-white/10"><span>{Math.round(scale * 100)}%</span><ChevronDown size={12} /></button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content className="z-50 min-w-32 rounded-lg bg-zinc-900 p-1 shadow-xl ring-1 ring-white/10" align="center" sideOffset={5}><DropdownMenu.Item onClick={() => setScale(1)} className="cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-semibold text-zinc-200 outline-none hover:bg-white/10">Fit to width</DropdownMenu.Item>{[0.5, 0.75, 1, 1.5, 2].map(preset => <DropdownMenu.Item key={preset} onClick={() => setScale(preset)} className="cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-semibold text-zinc-200 outline-none hover:bg-white/10">{Math.round(preset * 100)}%</DropdownMenu.Item>)}</DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root></ToolTip>
-              <ToolTip label="Zoom in (Ctrl + +)"><button aria-label="Zoom In" onClick={() => setScale(s => Math.min(s + 0.2, 2.5))} className={TOOLBAR_BUTTON}><ZoomIn size={15} /></button></ToolTip>
-              <ToolTip label="Fit to width"><button aria-label="Fit to width" onClick={() => setScale(1)} className={`${TOOLBAR_BUTTON} ${scale === 1 ? 'bg-white/15 text-white' : ''}`}><RotateCcw size={15} /></button></ToolTip>
+              <ToolTip label="Zoom in (Ctrl + +)"><button aria-label="Zoom In" onClick={() => setScale(s => Math.min(s + 0.2, 2.5))} className={HUD_BUTTON}><ZoomIn size={15} /></button></ToolTip>
+              <ToolTip label="Fit to width"><button aria-label="Fit to width" onClick={() => setScale(1)} className={`${HUD_BUTTON} ${scale === 1 ? 'bg-white/15 text-white' : ''}`}><RotateCcw size={15} /></button></ToolTip>
             </div>}
             <span className="mx-1 h-5 w-px shrink-0 bg-white/15" />
             <div className="flex min-w-0 shrink-0 items-center gap-0.5">
-              {isPdf && <><ToolTip label={isSearchOpen ? "Close search" : "Find in document (Ctrl + F)"}><button aria-label={isSearchOpen ? "Close document search" : "Open document search"} onClick={() => setIsSearchOpen(open => !open)} className={`${TOOLBAR_BUTTON} ${isSearchOpen ? 'bg-white/15 text-white' : ''}`}><Search size={15} /></button></ToolTip>{isSearchOpen && <div className="flex items-center gap-0.5"><input ref={searchInputRef} autoFocus aria-label="Search document text" value={pdfSearch.query} onChange={(event) => pdfSearch.setQuery(event.target.value)} placeholder="Find" className="motion-focus h-8 w-24 rounded-md border border-white/10 bg-white/10 px-2 text-xs text-white outline-none placeholder:text-zinc-500 sm:w-36" /><span aria-live="polite" className="w-9 text-center text-[10px] tabular-nums text-zinc-400">{pdfSearch.isSearching ? '…' : pdfSearch.query ? `${pdfSearch.matches.length ? pdfSearch.activeIndex + 1 : 0}/${pdfSearch.matches.length}` : ''}</span><button aria-label="Previous search result" disabled={!pdfSearch.matches.length} onClick={() => navigateSearch('prev')} className={TOOLBAR_BUTTON}><ChevronLeft size={14} /></button><button aria-label="Next search result" disabled={!pdfSearch.matches.length} onClick={() => navigateSearch('next')} className={TOOLBAR_BUTTON}><ChevronRight size={14} /></button></div>}</>}
-              <ToolTip label={isReadingDark ? "Light page mode" : "Dark page mode"}><button aria-label={isReadingDark ? "Use light page mode" : "Use dark page mode"} aria-pressed={isReadingDark} onClick={() => setIsReadingDark(value => !value)} className={TOOLBAR_BUTTON}>{isReadingDark ? <Sun size={15} /> : <Moon size={15} />}</button></ToolTip>
-              <ToolTip label="Print"><button aria-label="Print document" onClick={handlePrint} className={TOOLBAR_BUTTON}><Printer size={15} /></button></ToolTip>
-              <ToolTip label="Download"><button type="button" aria-label="Download document" onClick={handleDownloadClick} className={TOOLBAR_BUTTON}><Download size={15} /></button></ToolTip>
-              <DropdownMenu.Root><ToolTip label="Share"><DropdownMenu.Trigger asChild><button aria-label="Share document" className={TOOLBAR_BUTTON}><Share2 size={16} /></button></DropdownMenu.Trigger></ToolTip><DropdownMenu.Portal><DropdownMenu.Content className="z-50 min-w-36 overflow-hidden rounded-lg bg-zinc-900 p-1 shadow-xl ring-1 ring-white/10" align="end" sideOffset={6}><DropdownMenu.Item onClick={handleCopyLink} className="flex cursor-pointer items-center gap-2 rounded-md p-2 text-xs font-semibold text-zinc-200 outline-none hover:bg-white/10">{copied ? <Check size={14} className="text-emerald-400" /> : <LinkIcon size={14} />}{copied ? 'Copied' : 'Copy link'}</DropdownMenu.Item><DropdownMenu.Item onClick={handleWhatsAppShare} className="flex cursor-pointer items-center gap-2 rounded-md p-2 text-xs font-semibold text-emerald-400 outline-none hover:bg-white/10">WhatsApp</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>
+              {isPdf && <><ToolTip label={isSearchOpen ? "Close search" : "Find in document (Ctrl + F)"}><button aria-label={isSearchOpen ? "Close document search" : "Open document search"} onClick={() => setIsSearchOpen(open => !open)} className={`${HUD_BUTTON} ${isSearchOpen ? 'bg-white/15 text-white' : ''}`}><Search size={15} /></button></ToolTip>{isSearchOpen && <div className="flex items-center gap-0.5"><input ref={searchInputRef} autoFocus aria-label="Search document text" value={pdfSearch.query} onChange={(event) => pdfSearch.setQuery(event.target.value)} placeholder="Find" className="motion-focus h-8 w-24 rounded-md border border-white/10 bg-white/10 px-2 text-xs text-white outline-none placeholder:text-zinc-500 sm:w-36" /><span aria-live="polite" className="w-9 text-center text-[10px] tabular-nums text-zinc-400">{pdfSearch.isSearching ? '…' : pdfSearch.query ? `${pdfSearch.matches.length ? pdfSearch.activeIndex + 1 : 0}/${pdfSearch.matches.length}` : ''}</span><button aria-label="Previous search result" disabled={!pdfSearch.matches.length} onClick={() => navigateSearch('prev')} className={HUD_BUTTON}><ChevronLeft size={14} /></button><button aria-label="Next search result" disabled={!pdfSearch.matches.length} onClick={() => navigateSearch('next')} className={HUD_BUTTON}><ChevronRight size={14} /></button></div>}</>}
+              <ToolTip label={isReadingDark ? "Light page mode" : "Dark page mode"}><button aria-label={isReadingDark ? "Use light page mode" : "Use dark page mode"} aria-pressed={isReadingDark} onClick={() => setIsReadingDark(value => !value)} className={HUD_BUTTON}>{isReadingDark ? <Sun size={15} /> : <Moon size={15} />}</button></ToolTip>
+              <ToolTip label="Print"><button aria-label="Print document" onClick={handlePrint} className={HUD_BUTTON}><Printer size={15} /></button></ToolTip>
+              <ToolTip label="Download"><button type="button" aria-label="Download document" onClick={handleDownloadClick} className={HUD_BUTTON}><Download size={15} /></button></ToolTip>
+              <DropdownMenu.Root><ToolTip label="Share"><DropdownMenu.Trigger asChild><button aria-label="Share document" className={HUD_BUTTON}><Share2 size={16} /></button></DropdownMenu.Trigger></ToolTip><DropdownMenu.Portal><DropdownMenu.Content className="z-50 min-w-36 overflow-hidden rounded-lg bg-zinc-900 p-1 shadow-xl ring-1 ring-white/10" align="end" sideOffset={6}><DropdownMenu.Item onClick={handleCopyLink} className="flex cursor-pointer items-center gap-2 rounded-md p-2 text-xs font-semibold text-zinc-200 outline-none hover:bg-white/10">{copied ? <Check size={14} className="text-emerald-400" /> : <LinkIcon size={14} />}{copied ? 'Copied' : 'Copy link'}</DropdownMenu.Item><DropdownMenu.Item onClick={handleWhatsAppShare} className="flex cursor-pointer items-center gap-2 rounded-md p-2 text-xs font-semibold text-emerald-400 outline-none hover:bg-white/10">WhatsApp</DropdownMenu.Item></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root>
               <span className="mx-1 h-5 w-px shrink-0 bg-white/15" />
-              <ToolTip label="Toggle minimap"><button aria-pressed={isMinimapOpen} aria-label="Toggle minimap" onClick={() => setIsMinimapOpen(open => !open)} className={`${TOOLBAR_BUTTON} ${isMinimapOpen ? 'bg-white/15 text-white' : ''}`}><Map size={16} /></button></ToolTip>
-              <ToolTip label="Toggle bookmarks"><button aria-pressed={isAnnotationsOpen} aria-label="Toggle bookmarks" onClick={() => { setIsAnnotationsOpen(open => !open); setIsOutlineOpen(false); }} className={`${TOOLBAR_BUTTON} ${isAnnotationsOpen ? 'bg-white/15 text-white' : ''}`}><Bookmark size={16} /></button></ToolTip>
-              <ToolTip label="Highlight text"><button aria-pressed={annotationTool === 'highlight'} aria-label="Highlight text" onClick={() => setAnnotationTool(tool => tool === 'highlight' ? 'none' : 'highlight')} className={`${TOOLBAR_BUTTON} ${annotationTool === 'highlight' ? 'bg-amber-400/20 text-amber-300' : ''}`}><Highlighter size={16} /></button></ToolTip>
-              <ToolTip label="Add sticky note"><button aria-pressed={annotationTool === 'note'} aria-label="Add sticky note" onClick={() => setAnnotationTool(tool => tool === 'note' ? 'none' : 'note')} className={`${TOOLBAR_BUTTON} ${annotationTool === 'note' ? 'bg-amber-400/20 text-amber-300' : ''}`}><StickyNote size={16} /></button></ToolTip>
-              <ToolTip label="Draw with pen"><button aria-pressed={annotationTool === 'pen'} aria-label="Draw with pen" onClick={() => setAnnotationTool(tool => tool === 'pen' ? 'none' : 'pen')} className={`${TOOLBAR_BUTTON} ${annotationTool === 'pen' ? 'bg-white/20 text-white' : ''}`}><PenLine size={16} /></button></ToolTip>
-              <ToolTip label="Split view (coming soon)"><button aria-label="Split view (coming soon)" disabled className={TOOLBAR_BUTTON}><Columns3 size={16} /></button></ToolTip>
-              <ToolTip label="Show keyboard shortcuts"><button aria-pressed={isShortcutsOpen} aria-label="Show keyboard shortcuts" onClick={() => setIsShortcutsOpen(open => !open)} className={TOOLBAR_BUTTON}><Keyboard size={16} /></button></ToolTip>
-              <ToolTip label="Exit fullscreen"><button ref={fullscreenTriggerRef} aria-label="Exit fullscreen reader" onClick={exitFullscreen} className={`${TOOLBAR_BUTTON} text-[#ff7a52]`}><Minimize size={16} /></button></ToolTip>
+              <ToolTip label="Toggle minimap"><button aria-pressed={isMinimapOpen} aria-label="Toggle minimap" onClick={() => setIsMinimapOpen(open => !open)} className={`${HUD_BUTTON} ${isMinimapOpen ? 'bg-white/15 text-white' : ''}`}><Map size={16} /></button></ToolTip>
+              <ToolTip label="Toggle bookmarks"><button aria-pressed={isAnnotationsOpen} aria-label="Toggle bookmarks" onClick={() => { setIsAnnotationsOpen(open => !open); setIsOutlineOpen(false); }} className={`${HUD_BUTTON} ${isAnnotationsOpen ? 'bg-white/15 text-white' : ''}`}><Bookmark size={16} /></button></ToolTip>
+              <ToolTip label="Highlight text"><button aria-pressed={annotationTool === 'highlight'} aria-label="Highlight text" onClick={() => setAnnotationTool(tool => tool === 'highlight' ? 'none' : 'highlight')} className={`${HUD_BUTTON} ${annotationTool === 'highlight' ? 'bg-amber-400/20 text-amber-300' : ''}`}><Highlighter size={16} /></button></ToolTip>
+              <ToolTip label="Add sticky note"><button aria-pressed={annotationTool === 'note'} aria-label="Add sticky note" onClick={() => setAnnotationTool(tool => tool === 'note' ? 'none' : 'note')} className={`${HUD_BUTTON} ${annotationTool === 'note' ? 'bg-amber-400/20 text-amber-300' : ''}`}><StickyNote size={16} /></button></ToolTip>
+              <ToolTip label="Draw with pen"><button aria-pressed={annotationTool === 'pen'} aria-label="Draw with pen" onClick={() => setAnnotationTool(tool => tool === 'pen' ? 'none' : 'pen')} className={`${HUD_BUTTON} ${annotationTool === 'pen' ? 'bg-white/20 text-white' : ''}`}><PenLine size={16} /></button></ToolTip>
+              <ToolTip label="Split view (coming soon)"><button aria-label="Split view (coming soon)" disabled className={HUD_BUTTON}><Columns3 size={16} /></button></ToolTip>
+              <ToolTip label="Show keyboard shortcuts"><button aria-pressed={isShortcutsOpen} aria-label="Show keyboard shortcuts" onClick={() => setIsShortcutsOpen(open => !open)} className={HUD_BUTTON}><Keyboard size={16} /></button></ToolTip>
+              <ToolTip label="Exit fullscreen"><button ref={fullscreenTriggerRef} aria-label="Exit fullscreen reader" onClick={exitFullscreen} className={`${HUD_BUTTON} text-[#ff7a52]`}><Minimize size={16} /></button></ToolTip>
             </div>
           </header>}
         </Tooltip.Provider>
@@ -812,14 +1165,20 @@ export default function PDFViewerClient({ documentMeta }: { documentMeta: any })
               </aside>
             </>
           )}
-          <div ref={containerRef} onWheel={handleWheel} className="custom-scrollbar flex min-w-0 flex-1 justify-center overflow-auto bg-surface-hover p-4">
+          <div ref={containerRef} onWheel={handleWheel} className="custom-scrollbar flex min-w-0 flex-1 flex-col overflow-auto bg-surface-hover p-4">
             {isPdf && (
-              <Document file={documentMeta.file_url} onLoadSuccess={onDocumentLoadSuccess} loading={<Loader2 className="mt-10 animate-spin text-primary" size={32} />} error={<p className="mt-10 text-xs text-destructive">Failed to load PDF. The file could not be fetched from storage.</p>}>
-                {containerWidth > 0 && numPages > 0 && (
+              <Document
+                file={documentMeta.file_url}
+                onLoadSuccess={onDocumentLoadSuccess}
+                className="mx-auto w-fit shrink-0"
+                loading={<Loader2 className="mx-auto mt-10 animate-spin text-primary" size={32} />}
+                error={<p className="mt-10 text-center text-xs text-destructive">Failed to load PDF. The file could not be fetched from storage.</p>}
+              >
+                {basePageWidth > 0 && numPages > 0 && (
                   <div
                     style={{
                       height: `${rowVirtualizer.getTotalSize()}px`,
-                      width: `${containerWidth * 0.95}px`,
+                      width: `${renderedPageWidth}px`,
                       position: 'relative',
                     }}
                   >
@@ -846,7 +1205,7 @@ export default function PDFViewerClient({ documentMeta }: { documentMeta: any })
                           <Page
                             pageNumber={virtualRow.index + 1}
                             scale={scale}
-                            width={containerWidth * 0.95}
+                            width={basePageWidth}
                             renderTextLayer={true}
                             customTextRenderer={({ pageNumber, itemIndex, str }) => pdfSearch.getTextRenderer(pageNumber, itemIndex, str)}
                             renderAnnotationLayer={true}
@@ -861,12 +1220,12 @@ export default function PDFViewerClient({ documentMeta }: { documentMeta: any })
               </Document>
             )}
 
-            {fileKind === "image" && containerWidth > 0 && (
+            {fileKind === "image" && basePageWidth > 0 && (
               <div
-                className="relative mb-4 bg-white shadow-lg ring-1 ring-foreground/5"
+                className="relative mx-auto mb-4 shrink-0 bg-white shadow-lg ring-1 ring-foreground/5"
                 style={{
-                  width: `${containerWidth * 0.95 * scale}px`,
-                  height: `${(containerWidth * 0.95 * scale) / imageRatio}px`,
+                  width: `${renderedPageWidth}px`,
+                  height: `${Math.floor(renderedPageWidth / imageRatio)}px`,
                 }}
               >
                 {/* `fill` is the documented pattern for images of unknown dimensions;
@@ -890,7 +1249,7 @@ export default function PDFViewerClient({ documentMeta }: { documentMeta: any })
             )}
 
             {fileKind === "text" && (
-              <div className="w-full max-w-3xl">
+              <div className="mx-auto w-full max-w-3xl">
                 {textError ? (
                   <p className="mt-10 text-center text-xs text-destructive">
                     Failed to load this file. It could not be fetched from storage.
@@ -906,7 +1265,7 @@ export default function PDFViewerClient({ documentMeta }: { documentMeta: any })
             )}
 
             {(fileKind === "office" || fileKind === "unknown") && (
-              <div className="flex w-full max-w-md flex-col items-center justify-center gap-4 self-center rounded-2xl border border-border bg-surface p-8 text-center shadow-lg">
+              <div className="mx-auto my-auto flex w-full max-w-md flex-col items-center justify-center gap-4 rounded-2xl border border-border bg-surface p-8 text-center shadow-lg">
                 {(() => {
                   const Icon = UNSUPPORTED_ICONS[getExtension(documentMeta.file_url)] ?? FileIcon;
                   return <Icon size={48} className="text-primary" aria-hidden="true" />;

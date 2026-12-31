@@ -43,14 +43,16 @@ test("guest can open Tutor Lab and only an explicit signed-in submit requests an
   await page.getByRole("button", { name: "Alice" }).click();
   await expect(page.getByRole("tab", { name: "Tutor Lab" })).toHaveAttribute("aria-selected", "true");
   await page.getByLabel("Concept or excerpt").fill("Mean");
+  await page.getByRole("button", { name: "Tutor Lab privacy and retention details" }).click();
   await expect(page.getByText(/Sarvam AI processes the document title/)).toBeVisible();
+  await page.keyboard.press("Escape");
   await page.getByLabel("Explanation level").selectOption("exam_prep");
   expect(requests).toBe(0);
   await page.getByRole("button", { name: "Explain concept" }).click();
   await expect(page.getByText("Illustrative example")).toBeVisible();
   await page.getByText("Source 1 · Page 4").click();
   await expect(page.getByText(evidence.sources[0].excerpt)).toBeVisible();
-  await expect(page.getByText("AI requests remaining today: 4")).toBeVisible();
+  await expect(page.getByText("4 left", { exact: true })).toBeVisible();
   const fitsViewport = await page.evaluate(() => document.documentElement.scrollWidth === window.innerWidth);
   expect(fitsViewport).toBe(true);
 });

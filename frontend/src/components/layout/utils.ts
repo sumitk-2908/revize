@@ -75,3 +75,12 @@ export const documentPath = (subjectSegment: string, doc: DocumentUrlParts) =>
 /** `documentPath` for callers that only have the subject's display name. */
 export const documentHref = (doc: SearchDocument) =>
   documentPath(doc.subject ? subjectSlug(doc.subject) : "unknown", doc);
+
+/** Compute consistent 2-letter avatar initials across sidebar, top bar, and profile. */
+export const getUserInitials = (name?: string | null, isAdmin = false): string => {
+  const trimmed = (name ?? "").trim();
+  if (!trimmed) return isAdmin ? "AD" : "ST";
+  if (trimmed === "Student") return "ST";
+  if (trimmed === "Admin") return "AD";
+  return trimmed.slice(0, 2).toUpperCase();
+};

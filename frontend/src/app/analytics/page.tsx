@@ -69,14 +69,14 @@ function PublicAnalyticsContent() {
 
             <section aria-labelledby="impact-heading">
                 <h2 id="impact-heading" className="mb-4 text-sm font-medium text-muted">Public impact</h2>
-                <div className="grid gap-4 sm:grid-cols-3">
-                    {statItems.map(({ label, value, icon: Icon }) => (
-                        <article key={label} className="rounded-xl border border-border bg-surface p-5">
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 sm:gap-4">
+                    {statItems.map(({ label, value, icon: Icon }, index) => (
+                        <article key={label} className={`rounded-xl border border-border bg-surface p-4 sm:p-5 ${index === 2 ? "col-span-2 sm:col-span-1" : ""}`}>
                             <div className="flex items-center justify-between text-subtle">
-                                <span className="text-sm">{label}</span>
+                                <span className="text-xs sm:text-sm">{label}</span>
                                 <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
                             </div>
-                            <p className="mt-4 text-4xl font-medium tracking-[-0.02em] tabular-nums text-foreground">{value.toLocaleString()}</p>
+                            <p className="mt-3 text-2xl font-medium tracking-[-0.02em] tabular-nums text-foreground sm:mt-4 sm:text-4xl">{value.toLocaleString()}</p>
                         </article>
                     ))}
                 </div>

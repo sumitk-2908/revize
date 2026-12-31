@@ -392,7 +392,7 @@ export const CommandPalette = ({ open, onOpenChange }: { open: boolean; onOpenCh
         <Dialog.Content
           aria-describedby="command-palette-description"
           onOpenAutoFocus={event => { event.preventDefault(); inputRef.current?.focus(); }}
-          className="motion-modal fixed top-3 left-1/2 z-[111] flex max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-[588px] -translate-x-1/2 flex-col overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-2xl sm:top-1/2 sm:max-h-[85dvh] sm:-translate-y-1/2"
+          className="motion-modal fixed top-1 left-1/2 z-[111] flex max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] max-w-[588px] origin-top -translate-x-1/2 flex-col overflow-hidden rounded-2xl border border-border bg-surface text-foreground shadow-2xl sm:max-h-[85dvh]"
         >
           <Dialog.Title className="sr-only">Command Palette</Dialog.Title>
           <p id="command-palette-description" className="sr-only">

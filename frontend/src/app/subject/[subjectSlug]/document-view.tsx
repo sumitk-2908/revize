@@ -5,10 +5,7 @@ import { supabase } from "@/app/lib/api/core";
 import { subjectSlug as slugifySubject, documentPath, isModulelessDocument } from "@/components/layout/utils";
 import { normalizeTitle } from "@/app/lib/subject-config";
 import Breadcrumb from "@/components/ui/Breadcrumb";
-import { CommentSection } from "@/components/comments/CommentSection";
-import AiStudyTools from "@/components/subject/AiStudyTools";
-// Standard import of the wrapper component
-import PDFViewerWrapper from "@/components/pdf/PDFViewerWrapper";
+import DocumentReaderWorkspace from "@/components/subject/DocumentReaderWorkspace";
 
 /**
  * The document page, shared by the two URL shapes that can address a document:
@@ -175,16 +172,10 @@ export default async function DocumentView({
       ? { text: summaryText, keyPoints }
       : null;
 
-  // Use the wrapper to render the client logic.
-
   return (
-    <div className="mx-auto max-w-[90rem] space-y-4">
-      <Breadcrumb />
-      <div className="min-w-0 space-y-6">
-        <PDFViewerWrapper documentMeta={documentMeta} />
-        <AiStudyTools key={documentMeta.id} documentId={documentMeta.id} summary={summary} />
-        <CommentSection documentId={documentMeta.id} />
-      </div>
+    <div className="mx-auto max-w-[90rem] space-y-3 pb-14 lg:pb-0">
+      <Breadcrumb className="mb-0" />
+      <DocumentReaderWorkspace documentMeta={documentMeta} summary={summary} />
     </div>
   );
 }
