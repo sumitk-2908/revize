@@ -80,7 +80,7 @@ test.describe('PDF Viewer Flow', () => {
     await toolbar.getByRole('button', { name: 'Open in fullscreen reader' }).click();
     const readerDialog = page.getByRole('dialog', { name: /Reading / });
     await expect(readerDialog).toBeVisible();
-    await expect(page.getByRole('navigation', { name: 'Document breadcrumb' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Document breadcrumb' })).toHaveCount(0);
     const controls = readerDialog.locator('header[aria-label="Fullscreen reader controls"]');
     await expect(controls.getByRole('button', { name: /minimap|outline|pen tool|split view|bookmarks|sticky note|highlight|go back/i })).toHaveCount(0);
     await controls.getByRole('button', { name: 'More reader actions' }).click();
@@ -137,7 +137,7 @@ test.describe('PDF Viewer Flow', () => {
   });
 });
 
-test('desktop reading space allows manual expansion and mobile uses the same study modes', async ({ page }) => {
+test('desktop reading space allows manual expansion and mobile uses the same study suggestions', async ({ page }) => {
   const path = process.env.PLAYWRIGHT_TEST_PDF_PATH;
   test.skip(!path, 'Set PLAYWRIGHT_TEST_PDF_PATH to a published document with the full reader layout.');
   await page.route('**/api/v1/ai/status', route => route.fulfill({
@@ -149,23 +149,27 @@ test('desktop reading space allows manual expansion and mobile uses the same stu
   await expect(open).toBeVisible();
   await open.click();
   const panel = page.getByRole('complementary', { name: 'Document study panel' });
+  await expect(panel).toBeHidden();
+  await page.getByRole("button", { name: "Study AI", exact: true }).click();
   await expect(panel.getByRole('heading', { name: 'Study AI' })).toBeVisible();
   await expect(panel.getByRole('tab', { name: /Discussion/ })).toHaveCount(0);
-  await panel.getByRole('button', { name: 'Collapse side panel' }).click();
-  await expect(page.getByRole('button', { name: 'Expand side panel' })).toBeFocused();
-  await page.getByRole('button', { name: 'Expand side panel' }).click();
-  await expect(panel.getByRole('button', { name: 'Collapse side panel' })).toBeFocused();
+  await panel.getByRole('button', { name: 'Close Study AI' }).click();
+  await expect(page.getByRole('button', { name: 'Study AI', exact: true })).toBeFocused();
+  await page.getByRole('button', { name: 'Study AI' }).click();
+  await expect(panel.getByRole('button', { name: 'Close Study AI' })).toBeFocused();
   await expect(page.getByRole('button', { name: 'Close sidebar', exact: true })).toBeVisible();
-  const starters = page.getByRole('group', { name: 'Start with this document' });
-  await expect(starters.getByRole('button')).toHaveCount(4);
-  await expect(page.getByRole('group', { name: 'Suggested questions' }).getByRole('button')).toHaveCount(3);
+  const desktopSuggestions = panel.getByRole('group', { name: 'Suggested questions' });
+  await expect(desktopSuggestions.getByRole('button')).toHaveCount(3);
+  await expect(desktopSuggestions.getByRole('button', { name: /Give me 2 MCQs and 1 short answer/ })).toBeVisible();
 
   await page.setViewportSize({ width: 390, height: 844 });
   const trigger = page.getByRole('toolbar', { name: 'Document study actions' }).getByRole('button', { name: 'Study AI' });
   await trigger.click();
   const drawer = page.getByRole('dialog', { name: 'Study AI' });
   await expect(drawer).toBeVisible();
-  await expect(starters.getByRole('button')).toHaveCount(4);
+  const mobileSuggestions = drawer.getByRole('group', { name: 'Suggested questions' });
+  await expect(mobileSuggestions.getByRole('button')).toHaveCount(3);
+  await expect(mobileSuggestions.getByRole('button', { name: /Give me 2 MCQs and 1 short answer/ })).toBeVisible();
   await expect(drawer.getByRole('button', { name: 'Data retention and privacy details' })).toHaveCount(1);
   await expect(drawer.getByRole('button', { name: /Discussion/ })).toHaveCount(0);
   await drawer.getByRole('button', { name: 'Close panel' }).click();

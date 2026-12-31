@@ -91,27 +91,35 @@ RubricPoint = Annotated[
 ]
 
 
-class ShortAnswerPrompt(BaseModel):
+MAX_PRACTICE = 8
+
+
+class PracticeChoice(QuizQuestion):
+    type: Literal["mcq"]
+
+    @model_validator(mode="after")
+    def distinct_options(self):
+        options = {" ".join(o.split()).casefold() for o in self.options}
+        if "" in options or len(options) != len(self.options):
+            raise ValueError("Expected distinct options")
+        return self
+
+
+class WrittenPrompt(BaseModel):
+    type: Literal["short_answer", "long_answer"]
     prompt: str = Field(min_length=1, max_length=1000)
+
+
+class WrittenQuestion(WrittenPrompt):
     rubric_points: list[RubricPoint] = Field(min_length=1, max_length=8)
-    sample_answer: str = Field(min_length=1)
 
 
 class TutorPracticeSet(BaseModel):
     difficulty: Literal["easy", "medium", "hard"]
     topic_focus: str = Field(min_length=1)
-    mcq_questions: list[QuizQuestion] = Field(max_length=5)
-    short_answer_prompts: list[ShortAnswerPrompt] = Field(max_length=3)
-
-    @model_validator(mode="after")
-    def validate_practice(self):
-        if not self.mcq_questions and not self.short_answer_prompts:
-            raise ValueError("Empty practice set")
-        for question in self.mcq_questions:
-            options = {" ".join(o.split()).casefold() for o in question.options}
-            if "" in options or len(options) != len(question.options):
-                raise ValueError("Expected distinct options")
-        return self
+    questions: list[PracticeChoice | WrittenQuestion] = Field(
+        min_length=1, max_length=MAX_PRACTICE
+    )
 
 
 class TutorGradeResult(BaseModel):
@@ -636,6 +644,9 @@ def _strict_schema(model_cls: type[BaseModel]) -> dict[str, Any]:
 
         out: dict[str, Any] = {}
         for key, value in node.items():
+            # Strict providers accept single-value enums for Literal tags.
+            if key == "const":
+                out["enum"] = [value]
             if key not in _SUPPORTED_SCHEMA_KEYS:
                 continue
             if key in ("properties", "$defs") and isinstance(value, dict):
@@ -881,13 +892,21 @@ _SARVAM_EXPLAIN_SYSTEM = (
     "question, set cited to []."
 )
 _TUTOR_PRACTICE_SYSTEM = _TUTOR_POLICY + (
-    "Match difficulty and both counts exactly. Use distinct options and zero-based "
-    "correct_index. Give each short answer 1-8 concise rubric points and a sample answer."
+    "Generate practice immediately. Infer topic, difficulty (default medium), formats "
+    "and counts from the request. Never ask for clarification. Honor requested counts "
+    f"up to {MAX_PRACTICE} questions TOTAL. If neither format nor count is specified, "
+    "give exactly 2 mcq and 1 short_answer. For count alone use a balanced mix. "
+    "For format alone give 3 of that type. Keep questions concise. For mcq use four "
+    "distinct options, zero-based correct_index and a brief explanation. For short_answer "
+    "and long_answer provide a prompt and 1-8 private rubric_points including key steps "
+    "for extended solutions. Never reveal criteria or solutions in the prompt."
 )
 _TUTOR_GRADE_SYSTEM = _TUTOR_POLICY + (
     "Give practice feedback against the question, rubric and evidence. Never use the "
     "student answer as evidence. Score 0-10 (0 incorrect, 1-9 partial, 10 correct). "
-    "Explain strengths, gaps and the model answer."
+    "Explain strengths, gaps and the model answer. For a chat submission, identify "
+    "the problem and proposed solution from the message and recent conversation. "
+    "Derive missing criteria from excerpts only. If no answer is supplied abstain."
 )
 
 _TRIAGE_SYSTEM = (
@@ -1000,10 +1019,7 @@ async def explain_concept(
 async def generate_practice_set(
     context_text: str | list[str],
     *,
-    difficulty: Literal["easy", "medium", "hard"] = "medium",
     topic: str | None = None,
-    mcq_count: int = 3,
-    short_answer_count: int = 2,
     title: str | None = None,
 ) -> LLMResult[Grounded[TutorPracticeSet]] | LLMFailure:
     if not context_text or (isinstance(context_text, str) and not context_text.strip()):
@@ -1018,17 +1034,14 @@ async def generate_practice_set(
         user=json.dumps(
             {
                 "title": title,
-                "difficulty": difficulty,
-                "topic": topic,
-                "mcq_count": mcq_count,
-                "short_answer_count": short_answer_count,
+                "request": topic or "Practice the whole document",
             },
             ensure_ascii=False,
         ),
     )
 
 
-async def grade_short_answer(
+async def grade_answer(
     question: str,
     student_answer: str,
     context_text: str | list[str],

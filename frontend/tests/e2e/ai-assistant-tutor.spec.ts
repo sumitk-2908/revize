@@ -33,7 +33,7 @@ test("guest can open Study AI and only an explicit signed-in submit requests an 
     expect(route.request().postDataJSON()).toEqual({
       request_id: expect.stringMatching(/^[\da-f-]{36}$/),
       concept: "Mean",
-      level: "exam_prep",
+      level: "undergrad",
     });
     await route.fulfill({ json: explanation });
   });
@@ -47,7 +47,8 @@ test("guest can open Study AI and only an explicit signed-in submit requests an 
   await page.getByRole("button", { name: "Data retention and privacy details" }).click();
   await expect(page.getByText(/Sarvam AI processes your question/)).toBeVisible();
   await page.keyboard.press("Escape");
-  await page.getByLabel("Explanation level").selectOption("exam_prep");
+  await expect(page.getByLabel("Explanation level")).toHaveCount(0);
+  await expect(page.getByText(/^Reading:/)).toHaveCount(0);
   expect(requests).toBe(0);
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText("Illustrative example")).toBeVisible();
@@ -59,42 +60,45 @@ test("guest can open Study AI and only an explicit signed-in submit requests an 
 });
 
 test("practice hides solutions and grading requests the original prompt by index", async ({ page }) => {
-  let gradeRequests = 0;
+  const shortPrompt = "How do you find the mean?";
+  const longPrompt = "Explain when the mean can be misleading.";
+  const shortResponse = "Add the values and divide by the number of values.";
+  const longResponse = "An outlier can pull the mean away from most values.";
+  const gradeRequests: number[] = [];
   await page.route("**/tutor/practice", async route => {
     expect(route.request().postDataJSON()).toEqual({
       request_id: expect.any(String),
-      difficulty: "medium",
-      mcq_count: 1,
-      short_answer_count: 1,
+      topic: "Mean",
     });
     await route.fulfill({ json: {
       ...evidence,
       practice_id: practiceId,
       difficulty: "medium",
       topic_focus: "Mean",
-      mcq_questions: [{
-        question: "What is the mean of 2 and 4?",
-        options: ["2", "3", "4"],
-        correct_index: 1,
-        explanation: "Add the values and divide by two.",
-      }],
-      short_answer_prompts: [{
-        prompt: "How do you find the mean?",
-        rubric_points: ["Divide by the number of values."],
-        sample_answer: "Divide the sum by the number of values.",
-      }],
+      questions: [
+        {
+          type: "mcq",
+          question: "What is the mean of 2 and 4?",
+          options: ["2", "3", "4"],
+          correct_index: 1,
+          explanation: "Add the values and divide by two.",
+        },
+        { type: "short_answer", prompt: shortPrompt, item_index: 0 },
+        { type: "long_answer", prompt: longPrompt, item_index: 1 },
+      ],
     } });
   });
   await page.route("**/tutor/grade", async route => {
-    gradeRequests++;
-    const answer = "Add the values and divide by the number of values.";
-    expect(route.request().postDataJSON()).toEqual(gradeRequests < 3
-      ? { request_id: expect.any(String), answer, practice_id: practiceId, item_index: 0 }
-      : {
-          request_id: expect.any(String), answer, question: "Define the mean.",
-          rubric_points: ["Sum the values.", "Divide by the count."],
-      });
-    if (gradeRequests === 2) {
+    const body = route.request().postDataJSON();
+    const itemIndex = gradeRequests.length === 0 ? 1 : 0;
+    expect(body).toEqual({
+      request_id: expect.any(String),
+      answer: itemIndex === 1 ? longResponse : shortResponse,
+      practice_id: practiceId,
+      item_index: itemIndex,
+    });
+    gradeRequests.push(body.item_index);
+    if (gradeRequests.length === 1) {
       await route.fulfill({ status: 404, json: { detail: "Practice unavailable or expired." } });
       return;
     }
@@ -111,43 +115,34 @@ test("practice hides solutions and grading requests the original prompt by index
   await page.goto("/");
   await expect(page.getByText("Sign in to use Study AI.")).toBeVisible();
   await page.getByRole("button", { name: "Alice" }).click();
-  await page.getByRole("button", { name: "Practice", exact: true }).first().click();
-  await page.getByRole("button", { name: "Practice · 3 Qs" }).click();
-  await page.getByLabel("Whole document").check();
-  await expect(page.getByLabel("Multiple-choice questions")).toHaveValue("2");
-  await expect(page.getByLabel("Short-answer questions")).toHaveValue("1");
-  await page.getByLabel("Multiple-choice questions").selectOption("0");
-  await page.getByLabel("Short-answer questions").selectOption("0");
+  await page.getByRole("button", { name: "Choose mode" }).click();
+  await page.getByRole("menuitem", { name: "Practice", exact: true }).click();
   await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
-  await page.getByLabel("Multiple-choice questions").selectOption("1");
-  await page.getByLabel("Short-answer questions").selectOption("1");
+  await page.getByLabel("Topic", { exact: true }).fill("Mean");
   await page.getByRole("button", { name: "Send" }).click();
   await expect(page.getByText("What is the mean of 2 and 4?")).toBeVisible();
-  await expect(page.getByText("Add the values and divide by two.")).toHaveCount(0);
-  await expect(page.getByText("Divide the sum by the number of values.")).toHaveCount(0);
+  await expect(page.getByText("Add the values and divide by two.")).toBeHidden();
+  await expect(page.getByText("Divide the sum by the number of values.")).toBeHidden();
   await page.getByRole("radio", { name: "3", exact: true }).check();
   await expect(page.getByText("Correct answer: 3")).toBeVisible();
-  await page.getByRole("button", { name: "Reveal sample answer" }).click();
-  await expect(page.getByText("Divide the sum by the number of values.")).toBeVisible();
-  await page.getByRole("button", { name: "Grade my answer" }).click();
-  await expect(page.getByLabel("Your answer")).toBeFocused();
-  await page.getByLabel("Your answer").fill("Add the values and divide by the number of values.");
-  expect(gradeRequests).toBe(0);
-  await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("heading", { name: "Practice feedback" })).toBeVisible();
-  await expect(page.getByText("10/10 · correct")).toBeVisible();
-  await expect(page.getByText("Both steps are present.")).toBeVisible();
-  await page.getByRole("button", { name: "Grade my answer" }).click();
-  await page.getByLabel("Your answer").fill("Add the values and divide by the number of values.");
-  await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByText(/This practice set is no longer available for grading/)).toBeVisible();
-  await page.getByRole("button", { name: "Custom question" }).click();
-  await page.getByText("Optional rubric").click();
-  await page.getByRole("textbox", { name: "Custom question" }).fill("Define the mean.");
-  await page.getByLabel("Rubric points").fill("Sum the values.\nDivide by the count.");
-  await page.getByLabel("Your answer").fill("Add the values and divide by the number of values.");
-  await page.getByRole("button", { name: "Send" }).click();
-  await expect(page.getByRole("heading", { name: "Practice feedback" })).toHaveCount(2);
+
+  const longAnswer = page.getByRole("group", { name: longPrompt });
+  const shortAnswer = page.getByRole("group", { name: shortPrompt });
+  await expect(longAnswer.getByRole("button", { name: "Submit answer" })).toBeDisabled();
+  await longAnswer.getByRole("textbox", { name: "Your answer" }).fill(longResponse);
+  expect(gradeRequests).toEqual([]);
+  await longAnswer.getByRole("button", { name: "Submit answer" }).click();
+  await expect(longAnswer.getByRole("alert")).toContainText(/no longer available for grading/);
+  await expect(longAnswer.getByRole("textbox", { name: "Your answer" })).toHaveValue(longResponse);
+  await expect(shortAnswer.getByRole("textbox", { name: "Your answer" })).toHaveValue("");
+
+  await shortAnswer.getByRole("textbox", { name: "Your answer" }).fill(shortResponse);
+  await shortAnswer.getByRole("button", { name: "Submit answer" }).click();
+  await expect(shortAnswer.getByRole("heading", { name: "Practice feedback" })).toBeVisible();
+  await expect(shortAnswer.getByText("10/10 · correct")).toBeVisible();
+  await expect(shortAnswer.getByText("Both steps are present.")).toBeVisible();
+  await expect(longAnswer.getByRole("heading", { name: "Practice feedback" })).toHaveCount(0);
+  expect(gradeRequests).toEqual([1, 0]);
 });
 
 test("stops pending requests, clears another account's input, and handles insufficient evidence", async ({ page }) => {
@@ -179,31 +174,52 @@ test("stops pending requests, clears another account's input, and handles insuff
   expect(requests).toBe(3);
 });
 
-test("all four modes share a composer and thread", async ({ page }) => {
+test("mode picker and suggested questions share the composer and conversation", async ({ page }) => {
+  let explanations = 0;
   await page.route("**/api/v1/ai/status", route => route.fulfill({
     json: { chat: true, tutor: true, grading: true, sarvam_tasks: ["rag_chat", "tutor_explain"] },
   }));
   await page.route("**/chat/sessions", route => route.fulfill({ json: { items: [], next_cursor: null } }));
-  await page.route("**/tutor/explain", route => route.fulfill({ json: explanation }));
+  await page.route("**/tutor/explain", route => {
+    explanations++;
+    return route.fulfill({ json: explanation });
+  });
   await page.goto("/");
   await page.getByText("Alice").click();
-  const starters = page.locator('[aria-label="Start with this document"]');
-  await expect(starters.getByRole("button")).toHaveCount(4);
+  const suggestions = page.getByRole("group", { name: "Suggested questions" });
+  await expect(suggestions.getByRole("button")).toHaveCount(3);
+  await expect(page.getByRole("group", { name: "Start with this document" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "New chat" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Explain", exact: true })).toHaveCount(1);
-  await starters.getByRole("button", { name: "Explain" }).click();
+  await expect(page.getByLabel("Question", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+  const picker = page.getByRole("button", { name: "Choose mode" });
+  await picker.click();
+  await expect(page.getByRole("menuitem")).toHaveCount(2);
+  await expect(page.getByRole("menuitem", { name: "Practice", exact: true })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Explain", exact: true }).click();
+  await suggestions.getByRole("button", { name: /Explain the main ideas in this document/ }).click();
+  await expect(page.getByLabel("Concept or excerpt")).toHaveValue("Explain the main ideas in this document");
+  await suggestions.getByRole("button", { name: /Show me a worked example of this document/ }).click();
+  await expect(page.getByLabel("Concept or excerpt")).toHaveValue("Show me a worked example of this document");
+  await suggestions.getByRole("button", { name: /Give me 2 MCQs and 1 short answer on this document and grade my written answer/ }).click();
+  await expect(page.getByLabel("Topic", { exact: true })).toHaveValue(
+    "Give me 2 MCQs and 1 short answer on this document and grade my written answer",
+  );
+  expect(explanations).toBe(0);
+  await picker.click();
+  await page.getByRole("menuitem", { name: "Explain", exact: true }).click();
   await page.getByLabel("Concept or excerpt").fill("Mean");
   await page.getByRole("button", { name: "Send" }).click();
-  await expect(starters).toBeHidden();
-  await expect(page.getByRole("button", { name: "Explain", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Practice this" }).click();
-  await expect(page.getByLabel("Topic", { exact: true })).toHaveValue("Mean");
+  await expect(suggestions).toBeHidden();
+  await expect(page.getByLabel("Question", { exact: true })).toHaveValue("");
+  await picker.click();
+  await page.getByRole("menuitem", { name: "Practice", exact: true }).click();
+  await page.getByLabel("Topic", { exact: true }).fill("Mean");
   await page.getByRole("button", { name: "Remove mode" }).click();
   await expect(page.getByLabel("Question", { exact: true })).toHaveValue("Mean");
   await expect(page.getByText("Illustrative example")).toBeVisible();
   await expect(page.getByText(/Sarvam AI processes excerpts/)).toHaveCount(1);
   await page.getByRole("button", {name: "New chat"}).click();
-  await expect(starters).toBeVisible();
+  await expect(suggestions).toBeVisible();
   await expect(page.getByRole("button", { name: "New chat" })).toHaveCount(0);
 });

@@ -11,13 +11,12 @@ import {
     MessageCircle,
     Lightbulb,
     ListChecks,
-    ClipboardCheck,
+    ArrowRight,
     X,
-    ChevronDown,
     ArrowUp,
 } from "lucide-react";
 import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
-import type { FormEvent, MouseEvent, ReactNode } from "react";
+import type { FormEvent, ReactNode } from "react";
 import {
     AiAssistantError,
     deleteChatSession,
@@ -33,11 +32,11 @@ import { splitKeyPoint } from "../study/payload";
 import { useAiAccount, type AiAccount } from "./useAiAccount";
 
 import { requestAuthPrompt } from "@/app/lib/auth-prompts";
-import { defaults, errorMessage, rubricPoints, runTutor, TutorCard, type Mode, type TutorOptions, type TutorReply } from "./AiTutorLab";
+import { defaults, errorMessage, runTutor, TutorCard, type Mode, type TutorOptions, type TutorReply } from "./AiTutorLab";
 
 const modes = {
     ask: {
-        title: "Ask",
+        title: "Chat",
         icon: MessageCircle,
         hint: "Find a passage",
         label: "Question",
@@ -57,22 +56,18 @@ const modes = {
         icon: ListChecks,
         hint: "Quiz me on this file",
         label: "Topic",
-        placeholder: "Choose a topic from this file…",
-        limit: 256,
+        placeholder: "What would you like to practice?",
+        limit: 2000,
     },
-    grade: {
-        title: "Grade",
-        icon: ClipboardCheck,
-        hint: "Check my answer",
-        label: "Your answer",
-        placeholder: "Write your answer…",
-        limit: 3000,
-    },
+};
+const tones = {
+    ask: "border-border bg-surface-hover text-muted",
+    explain: "border-amber-500/25 bg-amber-500/10 text-amber-800 dark:text-amber-300",
+    practice: "border-emerald-500/25 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300",
 };
 type Props = {
     documentId: number;
     documentTitle?: string;
-    pageCount?: number | null;
     keyPoints?: string[];
     panelAction?: ReactNode;
     renderCommunityAction?: (question: string) => ReactNode;
@@ -192,7 +187,6 @@ function ChatWorkspace({
     status,
     documentId,
     documentTitle,
-    pageCount,
     keyPoints,
     panelAction,
     renderCommunityAction,
@@ -202,16 +196,16 @@ function ChatWorkspace({
     const available: Mode[] = [];
     if (status.chat) available.push("ask");
     if (status.tutor) available.push("explain", "practice");
-    if (status.tutor && status.grading) available.push("grade");
     const [mode, setMode] = useState<Mode>(available[0]);
     const [options, setOptions] = useState<TutorOptions>(defaults);
     const [turns, setTurns] = useState<Turn[]>([]);
-    const [settings, setSettings] = useState(false);
-    const [wholeFile, setWholeFile] = useState(false);
+    const [menuOpen, setMenuOpen] = useState(false);
     const [expired, setExpired] = useState(false);
     const thread = useRef<HTMLDivElement>(null);
     const followStream = useRef(true);
     const provider = status.sarvam_tasks?.includes(mode === "ask" ? "rag_chat" : "tutor_" + mode) ? "Sarvam AI" : "Groq";
+    const gradingProvider = status.sarvam_tasks?.includes("tutor_grade") ? "Sarvam AI" : "Groq";
+    const gradingNotice = status.grading && gradingProvider !== provider ? ` ${gradingProvider} handles answer checks.` : "";
     const signIn = () => requestAuthPrompt(mode === "ask" ? "documentChat" : "documentTutor");
     const [sessions, setSessions] = useState<Sessions>();
     const [quota, setQuota] = useState<Quota | null>();
@@ -237,20 +231,15 @@ function ChatWorkspace({
         if (streaming || deleting) return;
         setMode(next);
         setDraft(value);
-        setSettings(false);
-        setWholeFile(false);
-        setOptions({ ...options, item: undefined, ...override });
+        setOptions({ ...defaults, ...override });
         setNotice("");
         setRetry(null);
         requestAnimationFrame(() => questionRef.current?.focus());
     };
-    const chooseMode = (event: MouseEvent<HTMLButtonElement>) => choose(event.currentTarget.value as Mode);
     const resetComposer = () => {
         setTurns([]);
         setMode(available[0]);
         setOptions(defaults);
-        setWholeFile(false);
-        setSettings(false);
         setDraft("");
     };
     const disclosureId = useId();
@@ -376,15 +365,8 @@ function ChatWorkspace({
     };
 
     const pending = messages.items.some(({ role, state }) => role === "assistant" && state === "pending");
-    const points = rubricPoints(options.rubric);
-    const invalidRubric = points.length > 8 || points.some((point) => point.length > 300);
-    const validMode =
-        mode === "grade"
-            ? options.item || (options.question.trim() && !invalidRubric)
-            : mode !== "practice" || options.mcq_count + options.short_answer_count > 0;
     const canSend =
-        validMode &&
-        (draft.trim() || (mode === "practice" && wholeFile)) &&
+        draft.trim() &&
         draft.length <= modes[mode].limit &&
         !streaming &&
         !pending &&
@@ -400,7 +382,6 @@ function ChatWorkspace({
             const signal = start("stream");
             setStreaming(true);
             setNotice("");
-            setSettings(false);
             const input = draft.trim();
             try {
                 const reply = await runTutor(mode, options, input, documentId, account.id, signal);
@@ -408,13 +389,12 @@ function ChatWorkspace({
                 setTurns((previous) => [...previous, { id: crypto.randomUUID(), input, reply, after: messages.items.at(-1)?.id }]);
                 setQuota((previous) => previous && { ...previous, remaining: reply.result.remaining });
                 setDraft("");
-                setWholeFile(false);
                 setOptions(defaults);
                 setMode(available[0]);
             } catch (error) {
                 if (signal.aborted) return;
                 setExpired(error instanceof AiAssistantError && error.status === 401);
-                setNotice(errorMessage(error, !!options.item));
+                setNotice(errorMessage(error, false));
             } finally {
                 if (!signal.aborted) {
                     setStreaming(false);
@@ -537,17 +517,20 @@ function ChatWorkspace({
         byAnchor.set(key, [...(byAnchor.get(key) ?? []), turn]);
     }
     const renderTurns = (anchor?: string) =>
-        byAnchor.get(anchor)?.map(({ id, input, reply }) => (
+        account && byAnchor.get(anchor)?.map(({ id, input, reply }) => (
             <li key={id} className="space-y-2 text-sm">
                 <p className="ml-6 rounded-xl bg-surface-hover p-3 whitespace-pre-wrap break-words">
-                    {input || "Practice the whole document"}
+                    {input}
                 </p>
                 <TutorCard
                     reply={reply}
-                    onGrade={status.grading && !streaming ? (item) => choose("grade", "", { item }) : undefined}
+                    documentId={documentId}
+                    userId={account.id}
+                    grading={status.grading && !streaming && !deleting && !expired && quota?.remaining !== 0}
+                    onRemaining={(remaining) => setQuota((previous) => previous && { ...previous, remaining })}
                     onFollowUp={(next) => choose(next, input, { level: "eli5" })}
                 />
-                {renderCommunityAction?.(reply.mode === "grade" ? reply.question : input || "Can you help me practice this document?")}
+                {renderCommunityAction?.(input)}
             </li>
         ));
 
@@ -565,18 +548,18 @@ function ChatWorkspace({
     const savedCount = sessions?.items.length ?? 0;
     const hasConversation = !!sessionId || messages.items.length > 0 || turns.length > 0 || streaming;
     const documentName = documentTitle?.trim() || "this document";
-    const readingLabel = `Reading: ${documentName}${pageCount ? ` · ${pageCount} ${pageCount === 1 ? "page" : "pages"}` : ""}`;
     const firstPoint = keyPoints?.find((point) => point.trim());
     const point = firstPoint ? splitKeyPoint(firstPoint) : null;
-    const starters = [
-        point
-            ? point.labelled
-                ? `Can you explain ${point.label}?`
-                : `Can you explain this key point? ${point.body.slice(0, 500)}`
-            : `What are the main ideas in ${documentName}?`,
-        `Can you give me a worked example based on ${documentName}?`,
-        `What should I review first in ${documentName}?`,
+    const topic = (point ? (point.labelled ? point.label : point.body) : documentName).slice(0, 240);
+    const explanationMode = status.tutor ? "explain" : "ask";
+    const starters: { key: Mode; prompt: string }[] = [
+        { key: explanationMode, prompt: `Explain the main ideas in ${topic}` },
+        { key: explanationMode, prompt: `Show me a worked example of ${topic}` },
     ];
+    if (status.tutor) starters.push({
+        key: "practice",
+        prompt: `Give me 2 MCQs and 1 short answer on ${topic}${status.grading ? " and grade my written answer" : ""}`,
+    });
 
     return (
         <div className="flex h-full min-w-0 flex-col text-foreground">
@@ -709,53 +692,35 @@ function ChatWorkspace({
                     const list = event.currentTarget;
                     followStream.current = list.scrollHeight - list.scrollTop - list.clientHeight < 40;
                 }}
-                className="custom-scrollbar min-h-0 flex-1 space-y-3 overflow-y-auto p-3"
+                className={`custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3 ${hasConversation ? "space-y-3" : "flex flex-col"} ${menuOpen && !hasConversation ? "mb-40" : ""}`}
             >
                 {children}
                 {!hasConversation && !readingHistory && (
-                    <>
-                        <p title={readingLabel} className="w-fit max-w-full truncate rounded-full border border-border bg-surface-hover px-2.5 py-1 text-xs text-muted">
-                            {readingLabel}
-                        </p>
-                        <div className="grid grid-cols-2 gap-2" role="group" aria-label="Start with this document">
-                            {available.map((key) => {
-                                const { title, icon: Icon, hint } = modes[key];
-                                return (
-                                    <button
-                                        key={key}
-                                        type="button"
-                                        disabled={streaming}
-                                        aria-label={title}
-                                        onClick={() => choose(key)}
-                                        className="motion-hover rounded-xl border border-border p-3 text-left hover:border-primary hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary"
-                                    >
-                                        <Icon size={17} className="mb-3 text-primary" />
-                                        <span className="block text-sm font-semibold">{title}</span>
-                                        <span className="text-xs text-muted">{hint}</span>
-                                    </button>
-                                );
-                            })}
-                        </div>
-                        <div className="space-y-1 text-xs" role="group" aria-label="Suggested questions">
-                            {starters.map((prompt) => (
+                    <div className="my-auto w-full shrink-0 space-y-3 py-3" role="group" aria-label="Suggested questions">
+                        {starters.map(({ key, prompt }) => {
+                            const { icon: Icon, title } = modes[key];
+                            return (
                                 <button
                                     key={prompt}
                                     type="button"
                                     title={prompt}
-                                    className="motion-hover block w-full rounded-lg border border-border px-2.5 py-2 text-left text-muted hover:bg-surface-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-primary"
+                                    className="motion-hover block w-full rounded-2xl border border-border bg-surface p-4 text-left text-sm hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary"
                                     onClick={() => {
-                                        if (!account || expired) {
-                                            signIn();
-                                            return;
-                                        }
-                                        choose(status.chat ? "ask" : "explain", prompt);
+                                        if (!account || expired) return requestAuthPrompt(key === "ask" ? "documentChat" : "documentTutor");
+                                        choose(key, prompt);
                                     }}
                                 >
-                                    <span className="line-clamp-2 break-words">{prompt}</span>
+                                    <span className="mb-2 flex items-center justify-between">
+                                        <span className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-xs font-medium ${tones[key]}`}>
+                                            <Icon size={14} /> {title}
+                                        </span>
+                                        <ArrowRight size={16} className="text-subtle" />
+                                    </span>
+                                    <span className="line-clamp-3 break-words">{prompt}</span>
                                 </button>
-                            ))}
-                        </div>
-                    </>
+                            );
+                        })}
+                    </div>
                 )}
                 {messages.next_cursor && sessionId && (
                     <button
@@ -815,155 +780,54 @@ function ChatWorkspace({
                     onSubmit={send}
                     className="mx-3 max-h-[55%] shrink-0 overflow-y-auto rounded-2xl border border-border bg-background p-2 focus-within:border-primary"
                 >
-                    <fieldset disabled={streaming || deleting} className="min-w-0 space-y-2">
-                        {mode !== "ask" && (
-                            <div className="inline-flex items-center rounded-full bg-surface-hover px-2 text-xs font-medium">
-                                {mode === "explain" ? (
-                                    <label>
-                                        Explain ·{" "}
-                                        <select
-                                            aria-label="Explanation level"
-                                            className="bg-surface-hover py-1"
-                                            value={options.level}
-                                            onChange={(e) => setOptions({ ...options, level: e.target.value as TutorOptions["level"] })}
-                                        >
-                                            <option value="eli5">Simple</option>
-                                            <option value="undergrad">Undergrad</option>
-                                            <option value="exam_prep">Exam prep</option>
-                                        </select>
-                                    </label>
-                                ) : mode === "practice" ? (
-                                    <button
-                                        type="button"
-                                        aria-expanded={settings}
-                                        onClick={() => setSettings(!settings)}
-                                        className="flex items-center gap-1"
-                                    >
-                                        Practice · {options.mcq_count + options.short_answer_count} Qs <ChevronDown size={13} />
+                    <div className="flex min-w-0 items-center gap-2">
+                        {status.tutor && (
+                            <DropdownMenu.Root open={menuOpen} onOpenChange={setMenuOpen} modal={false}>
+                                <DropdownMenu.Trigger asChild>
+                                    <button type="button" aria-label="Choose mode" disabled={streaming || deleting}
+                                        className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-surface-hover hover:bg-border focus-visible:ring-2 focus-visible:ring-primary">
+                                        {menuOpen ? <X size={18} /> : <Plus size={18} />}
                                     </button>
-                                ) : (
-                                    "Grade"
-                                )}
+                                </DropdownMenu.Trigger>
+                                <DropdownMenu.Portal>
+                                    <DropdownMenu.Content side="top" align="start" sideOffset={18} collisionPadding={8}
+                                        className="z-[100] max-h-36 w-60 overflow-y-auto rounded-2xl border border-border bg-surface p-2 text-foreground shadow-xl">
+                                        {(["explain", "practice"] as const).map((key) => {
+                                            const { icon: Icon, title, hint } = modes[key];
+                                            return (
+                                                <DropdownMenu.Item key={key} aria-label={title} onSelect={() => choose(key)}
+                                                    className="flex cursor-pointer items-center gap-3 rounded-xl p-2 outline-none data-[highlighted]:bg-surface-hover">
+                                                    <span className={`rounded-lg border p-2 ${tones[key]}`}><Icon size={16} /></span>
+                                                    <span className="text-sm font-medium">{title}<span className="block text-xs font-normal text-muted">{hint}</span></span>
+                                                </DropdownMenu.Item>
+                                            );
+                                        })}
+                                    </DropdownMenu.Content>
+                                </DropdownMenu.Portal>
+                            </DropdownMenu.Root>
+                        )}
+                        {mode !== "ask" && (
+                            <span className={`inline-flex shrink-0 items-center rounded-full border px-2 py-1 text-xs font-medium ${tones[mode]}`}>
+                                {modes[mode].title}
                                 {status.chat && (
-                                    <button type="button" className="ml-1 p-1.5" aria-label="Remove mode" onClick={() => choose("ask")}>
+                                    <button type="button" disabled={streaming || deleting} className="ml-1 p-1" aria-label="Remove mode" onClick={() => choose("ask")}>
                                         <X size={13} />
                                     </button>
                                 )}
-                            </div>
+                            </span>
                         )}
-                        {mode === "practice" && settings && (
-                            <div className="grid gap-1 text-xs">
-                                <label>
-                                    Difficulty{" "}
-                                    <select
-                                        className="bg-background"
-                                        value={options.difficulty}
-                                        onChange={(e) =>
-                                            setOptions({ ...options, difficulty: e.target.value as TutorOptions["difficulty"] })
-                                        }
-                                    >
-                                        <option value="easy">Easy</option>
-                                        <option value="medium">Medium</option>
-                                        <option value="hard">Hard</option>
-                                    </select>
-                                </label>
-                                {(["mcq_count", "short_answer_count"] as const).map((key) => (
-                                    <label key={key}>
-                                        {key === "mcq_count" ? "Multiple-choice questions" : "Short-answer questions"}{" "}
-                                        <select
-                                            className="bg-background"
-                                            value={options[key]}
-                                            onChange={(e) => setOptions({ ...options, [key]: Number(e.target.value) })}
-                                        >
-                                            {Array.from({ length: key === "mcq_count" ? 6 : 4 }, (_, i) => (
-                                                <option key={i}>{i}</option>
-                                            ))}
-                                        </select>
-                                    </label>
-                                ))}
-                                <label>
-                                    <input
-                                        type="checkbox"
-                                        checked={wholeFile}
-                                        onChange={(e) => {
-                                            setWholeFile(e.target.checked);
-                                            setDraft("");
-                                        }}
-                                    />{" "}
-                                    Whole document
-                                </label>
-                                {!validMode && <p>Choose at least one question.</p>}
-                            </div>
-                        )}
-                        {mode === "grade" &&
-                            (options.item ? (
-                                <p className="max-h-16 overflow-auto text-xs break-words">
-                                    {options.item.prompt}{" "}
-                                    <button type="button" className="underline" onClick={() => choose("grade")}>
-                                        Custom question
-                                    </button>
-                                </p>
-                            ) : (
-                                <div className="space-y-1 text-xs">
-                                    <input
-                                        aria-label="Custom question"
-                                        placeholder="Question to grade"
-                                        className="w-full border-b border-border p-1"
-                                        maxLength={1000}
-                                        value={options.question}
-                                        onChange={(e) => setOptions({ ...options, question: e.target.value })}
-                                    />
-                                    <details>
-                                        <summary className="cursor-pointer text-muted">Optional rubric</summary>
-                                        <textarea
-                                            aria-label="Rubric points"
-                                            placeholder="One point per line"
-                                            className="w-full resize-none p-1"
-                                            maxLength={2407}
-                                            value={options.rubric}
-                                            onChange={(e) => setOptions({ ...options, rubric: e.target.value })}
-                                        />
-                                    </details>
-                                    {invalidRubric && <p>Use up to eight points of 300 characters each.</p>}
-                                </div>
-                            ))}
                         <textarea
                             ref={questionRef}
                             rows={1}
+                            disabled={streaming || deleting}
                             aria-label={modes[mode].label}
                             aria-describedby={disclosureId}
-                            placeholder={wholeFile ? "Whole document" : modes[mode].placeholder}
+                            placeholder={modes[mode].placeholder}
                             maxLength={modes[mode].limit}
-                            className="block max-h-[15dvh] min-h-10 w-full resize-none overflow-y-auto px-1 text-base outline-none placeholder:text-muted lg:text-sm"
+                            className="max-h-[15dvh] min-h-9 min-w-0 flex-1 resize-none overflow-y-auto bg-transparent py-2 text-base leading-5 outline-none placeholder:text-muted lg:text-sm"
                             value={draft}
-                            onChange={(e) => {
-                                setDraft(e.target.value);
-                                setWholeFile(false);
-                            }}
+                            onChange={(e) => setDraft(e.target.value)}
                         />
-                        {draft.length > modes[mode].limit && <p className="text-xs">Shorten to {modes[mode].limit} characters.</p>}
-                    </fieldset>
-                    <div className="mt-1 flex flex-wrap items-center gap-1">
-                        {hasConversation && available.length > 1 && available
-                            .map((key) => (
-                                <button
-                                    type="button"
-                                    key={key}
-                                    value={key}
-                                    aria-pressed={key === mode}
-                                    disabled={streaming || deleting}
-                                    className="rounded-full border border-border px-2 py-1 text-xs text-muted hover:text-foreground aria-pressed:bg-surface-hover aria-pressed:text-foreground"
-                                    onClick={chooseMode}
-                                >
-                                    {modes[key].title}
-                                </button>
-                            ))}
-                        <span className="ml-auto" />
-                        {retry && !streaming && (
-                            <button type="button" className={BUTTON} onClick={() => choose("ask", retry)}>
-                                Retry
-                            </button>
-                        )}
                         {streaming ? (
                             <button key="stop" type="button" className={BUTTON} onClick={stop}>
                                 Stop
@@ -973,23 +837,26 @@ function ChatWorkspace({
                                 key="send"
                                 type="submit"
                                 aria-label="Send"
-                                className="inline-flex size-8 items-center justify-center rounded-full bg-foreground text-background disabled:opacity-30"
+                                className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background disabled:opacity-30"
                                 disabled={!canSend}
                             >
                                 <ArrowUp size={17} />
                             </button>
                         )}
                     </div>
+                    {retry && !streaming && (
+                        <button type="button" className={BUTTON} onClick={() => choose("ask", retry)}>Retry</button>
+                    )}
                     {quota?.remaining === 0 && <p className="text-xs text-muted">Resets {new Date(quota.reset_at).toLocaleString()}</p>}
                 </form>
             )}
             <footer id={disclosureId} className="relative mx-3 flex shrink-0 items-center justify-center gap-1 py-2 text-xs text-muted">
-                <span>{provider + " processes excerpts & messages"}</span>
+                <span>{provider + " processes excerpts & messages" + gradingNotice}</span>
                 <InfoDisclosure
                     label="Data retention and privacy details"
                     content={
                         provider +
-                        " processes your question, selected passages and the document title. Ask includes recent messages. Saved chats expire after 30 days of inactivity and can be deleted sooner. Tutor responses are temporary. Practice prompts and rubrics are available for grading for up to 30 minutes."
+                        " processes your question, selected passages and the document title. Chat includes recent messages. Saved chats expire after 30 days of inactivity and can be deleted sooner. Tutor responses are temporary. Practice prompts and rubrics are available for grading for up to 30 minutes." + gradingNotice
                     }
                 />
             </footer>

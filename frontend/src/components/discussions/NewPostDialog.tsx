@@ -14,7 +14,6 @@ import {
 import { supabase } from "@/app/lib/api/core";
 import { useAuth } from "@/app/context/AuthContext";
 import { InlineProfileSetupModal } from "@/components/layout/modals/InlineProfileSetupModal";
-import type { Thread } from "@/app/lib/discussion-types";
 import SubjectCombobox from "@/components/ui/SubjectCombobox";
 import dynamic from "next/dynamic";
 const DiscussionMarkdown = dynamic(() => import("./DiscussionMarkdown"));
@@ -74,7 +73,6 @@ function Composer({
   const [mod, setMod] = useState(moduleNumber ?? null);
   const [attachment, setAttachment] = useState(file ?? null);
   const [page, setPage] = useState(pageNumber?.toString() ?? "");
-  const [kind, setKind] = useState<Thread["post_type"]>("question");
   const [title, setTitle] = useState(
     question?.replace(/\s+/g, " ").slice(0, 160) ?? "",
   );
@@ -103,7 +101,7 @@ function Composer({
         p_module_number: doc ? doc.module_id : mod,
         p_document_id: attachment,
         p_page_number: pdf && page ? Number(page) : null,
-        p_post_type: kind,
+        p_post_type: "question",
         p_title: title.trim(),
         p_body: body.trim(),
       });
@@ -139,7 +137,7 @@ function Composer({
           </Dialog.Close>
         </div>
         <Dialog.Description className="mb-4 text-xs text-muted">
-          Everyone can read this post. Review your question before publishing.
+          Everyone can read this post. Review it before publishing.
         </Dialog.Description>
         <form
           className="space-y-4 text-sm font-medium"
@@ -148,19 +146,6 @@ function Composer({
             void submit();
           }}
         >
-          <div className="flex gap-1">
-            {(["question", "discussion"] as const).map((type) => (
-              <button
-                key={type}
-                type="button"
-                className="rounded-lg px-3 py-2 capitalize hover:bg-surface-hover aria-pressed:bg-accent"
-                aria-pressed={kind === type}
-                onClick={() => setKind(type)}
-              >
-                {type}
-              </button>
-            ))}
-          </div>
           <label className="block">
             Title
             <input
@@ -169,7 +154,7 @@ function Composer({
               maxLength={160}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="What would you like to ask?"
+              placeholder="What would you like to post about?"
             />
           </label>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -267,7 +252,7 @@ function Composer({
                 maxLength={10000}
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
-                placeholder="Describe your question. Markdown, code and math are supported."
+                placeholder="Write your post. Markdown, code and math are supported."
               />
             )}
           </div>

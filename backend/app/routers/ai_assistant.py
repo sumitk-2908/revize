@@ -8,7 +8,7 @@ from typing import Annotated
 from uuid import UUID
 
 import anyio
-from app import ai_admission, llm, rag
+from app import ai_admission, llm, llm_budget, rag
 from app.auth import verify_admin, verify_token
 from app.config import settings
 from app.db import supabase
@@ -197,6 +197,25 @@ def source_windows(result, message):
     return sources
 
 
+def checked_tutor_result(result, sources):
+    if isinstance(result, llm.LLMFailure):
+        if result.code == "rate_limited":
+            raise ai_admission.throttled(delay=result.retry_after or 60)
+        if result.code == "budget":
+            raise HTTPException(422, {"code": "budget"})
+        raise HTTPException(503, "Could not generate tutor feedback.")
+    packed = sources[: result.source_count]
+    cited = sorted(set(result.data.cited))
+    if (
+        result.data.result is None
+        or not cited
+        or min(cited) < 1
+        or max(cited) > len(packed)
+    ):
+        raise HTTPException(422, {"code": "no_evidence"})
+    return result.data.result, packed, cited
+
+
 def _pack(result, title, history, message):
     prompt = [
         {"role": "system", "content": POLICY},
@@ -254,9 +273,46 @@ async def _interrupt(action, state="interrupted"):
             await action.finish("interrupted" if state == "interrupted" else "error")
 
 
-async def _stream(action, turn, sources, prepared):
+_CHECK_ANSWER = re.compile(
+    r"\b(?:check|mark|grade|score|review|assess|evaluate|verify|correct)\s+"
+    r"(?:(?:my|this|the|following|these|our|written|final|step[- ]by[- ]step)\s+)*"
+    r"(?:answers?|solutions?|work(?:ing)?|responses?|attempts?|proofs?|steps?|calculations?)\b"
+    r"|\b(?:check|mark|grade|score) (?:this|it|me)(?=\s*(?:[?.!:,]|$))"
+    r"|\b(?:check|verify) (?:if|whether) (?:my (?:answer|solution)|i)\b"
+    r"|\bis (?:that|this|it) (?:right|correct)\b"
+    r"|\b(?:is|was) (?:my|this|the) (?:answer|solution|work|proof) (?:right|correct|valid)\b"
+    r"|\bdid i get (?:this|it|that) right\b",
+    re.IGNORECASE,
+)
+
+
+async def _grade_chat(title, history, message, sources):
+    context = [
+        {"role": turn["role"], "content": turn["content"][-500:]}
+        for turn in history[-2:]
+    ]
+    result = await llm.grade_answer(
+        "Chat submission. Recent conversation: " + json.dumps(context, ensure_ascii=False),
+        message,
+        [s["excerpt"] for s in sources],
+        title=title[:160],
+    )
+    grade, packed, cited = checked_tutor_result(result, sources)
+    lines = [f"{grade.score}/10 · {grade.verdict}", grade.feedback]
+    if grade.strengths:
+        lines.append("Strengths: " + " ".join(grade.strengths))
+    if grade.missing_points:
+        lines.append("Missing points: " + " ".join(grade.missing_points))
+    lines.append("Model answer: " + grade.model_answer)
+    # Only validated structured citations become links in saved chat.
+    text = re.sub(r"\[[0-9]+\]", "", "\n\n".join(lines))
+    yield llm.StreamEvent("opened", source_count=len(packed))
+    yield llm.StreamEvent("token", text=text + " " + " ".join(f"[{n}]" for n in cited))
+    yield llm.StreamEvent("done")
+
+
+async def _stream(action, turn, sources, stream):
     turn_id = action.request_id
-    stream = llm.stream_prepared_chat(prepared)
     pending = None
     settled = False
     interrupted = False
@@ -277,6 +333,8 @@ async def _stream(action, turn, sources, prepared):
                 delay = first.failure.retry_after if first.failure else None
                 raise ai_admission.throttled(delay=delay or 60)
             raise HTTPException(503, "Chat unavailable.")
+        if first.source_count:
+            sources = sources[:first.source_count]
         opened = True
         yield None  # consumed by the route, never sent on the wire
         check_at = loop.time() + HEARTBEAT
@@ -362,7 +420,8 @@ class ChatResponse(StreamingResponse):
 async def chat(
     request: Request, document_id: int, payload: Question, actor: str = Depends(student)
 ):
-    if not status()["chat"]:
+    flags = status()
+    if not flags["chat"]:
         raise HTTPException(503, "Chat unavailable.")
     document = await approved_document(document_id)
     revision = document["ai_revision"]
@@ -378,8 +437,23 @@ async def chat(
                 source_revision=revision,
             )
         )["items"]
-    result = await evidence(document_id, revision, payload.message)
-    prepared, sources = _pack(result, document["title"], history, payload.message)
+    grading = flags["grading"] and _CHECK_ANSWER.search(payload.message)
+    query = payload.message
+    if grading:
+        # Search for the underlying problem, not the instruction to check it.
+        query = _CHECK_ANSWER.sub(" ", query)
+        if history:
+            query += " " + history[-1]["content"][:500]
+        query = query.strip() or "overview"
+    result = await evidence(document_id, revision, query)
+    if grading:
+        sources = source_windows(result, query)
+        upstream = _grade_chat(document["title"], history, payload.message, sources)
+        tokens = llm_budget.TUTOR_INPUT + llm_budget.STRUCTURED_OUTPUT
+    else:
+        prepared, sources = _pack(result, document["title"], history, payload.message)
+        upstream = llm.stream_prepared_chat(prepared)
+        tokens = prepared.tokens
     action = await ai_admission.reserve(
         actor_id=actor,
         client_request_id=payload.request_id,
@@ -387,7 +461,7 @@ async def chat(
         document_id=document_id,
         source_revision=revision,
         session_id=sid,
-        tokens=prepared.tokens,
+        tokens=tokens,
         payload={"message": payload.message},
     )
     if isinstance(action, dict):
@@ -407,7 +481,7 @@ async def chat(
     except BaseException:
         await _interrupt(action)
         raise
-    stream = _stream(action, turn, sources, prepared)
+    stream = _stream(action, turn, sources, upstream)
     await anext(stream)
     return ChatResponse(
         stream,

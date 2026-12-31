@@ -55,7 +55,6 @@ function SignInPanel({ label }: { label: string }) {
 export default function AiStudyTools({
     documentId,
     documentTitle,
-    pageCount,
     summary,
     embedded = false,
     panelAction,
@@ -63,7 +62,6 @@ export default function AiStudyTools({
 }: {
     documentId: number;
     documentTitle?: string;
-    pageCount?: number | null;
     panelAction?: ReactNode;
     renderCommunityAction?: (question: string) => ReactNode;
     /**
@@ -283,7 +281,6 @@ export default function AiStudyTools({
                 <DocumentAiChat
                     documentId={documentId}
                     documentTitle={documentTitle}
-                    pageCount={pageCount}
                     keyPoints={summary?.keyPoints}
                     panelAction={panelAction}
                     renderCommunityAction={renderCommunityAction}

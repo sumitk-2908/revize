@@ -59,6 +59,14 @@ def test_practice_is_service_role_only(practice_db, role):
         practice(db, actor, document, uuid4(), ITEMS)
 
 
+def test_eight_written_questions(practice_db):
+    db, actor, _, document, _ = practice_db
+    db.execute("set local role service_role")
+    practice_id = uuid4()
+    assert practice(db, actor, document, practice_id, ITEMS * 8) == {"ok": True}
+    assert practice(db, actor, document, practice_id) == {"items": ITEMS * 8}
+
+
 def test_practice_checks_owner_document_approval_and_revision(practice_db):
     db, actor, other_actor, document, other_document = practice_db
     document_id, revision = document
@@ -117,7 +125,7 @@ def test_practice_expires_and_next_write_purges_rows(practice_db):
 
 @pytest.mark.parametrize(
     "items",
-    [ITEMS * 4, [{**ITEMS[0], "learner_answer": "Synthetic answer"}]],
+    [ITEMS * 9, [{**ITEMS[0], "learner_answer": "Synthetic answer"}]],
 )
 def test_practice_rejects_invalid_payload(practice_db, items):
     from psycopg.errors import InvalidParameterValue

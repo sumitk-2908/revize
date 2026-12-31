@@ -1,12 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import {
     AiAssistantError,
     explainWithTutor,
     generateTutorPractice,
     gradeWithTutor,
-    type TutorDifficulty,
     type TutorEvidence,
     type TutorExplanation,
     type TutorGradeResult,
@@ -16,37 +15,13 @@ import {
 const BUTTON =
     "motion-hover motion-active inline-flex h-8 shrink-0 items-center justify-center rounded-full border border-border bg-surface px-3 text-xs font-medium text-foreground outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50";
 const RESULT = "space-y-3 break-words rounded-xl border border-border p-4 text-sm";
-export type Mode = "ask" | "explain" | "practice" | "grade";
-export type PracticeItem = { practice_id: string; item_index: number; prompt: string };
-export type TutorOptions = {
-    level: TutorLevel;
-    difficulty: TutorDifficulty;
-    mcq_count: number;
-    short_answer_count: number;
-    item?: PracticeItem;
-    question: string;
-    rubric: string;
-};
-export const defaults: TutorOptions = {
-    level: "undergrad",
-    difficulty: "medium",
-    mcq_count: 2,
-    short_answer_count: 1,
-    question: "",
-    rubric: "",
-};
+export type Mode = "ask" | "explain" | "practice";
+export type TutorOptions = { level: TutorLevel };
+export const defaults: TutorOptions = { level: "undergrad" };
 
 export type TutorReply =
     | { mode: "explain"; result: TutorExplanation }
-    | { mode: "practice"; result: TutorPracticeSet }
-    | { mode: "grade"; result: TutorGradeResult; question: string };
-
-export function rubricPoints(text: string) {
-    return text
-        .split("\n")
-        .map((line) => line.trim())
-        .filter(Boolean);
-}
+    | { mode: "practice"; result: TutorPracticeSet };
 
 export async function runTutor(
     mode: Exclude<Mode, "ask">,
@@ -57,45 +32,18 @@ export async function runTutor(
     signal: AbortSignal,
 ): Promise<TutorReply> {
     const request_id = crypto.randomUUID();
-    const { level, difficulty, mcq_count, short_answer_count, item, question, rubric } = options;
     if (mode === "explain") {
-        return { mode, result: await explainWithTutor(documentId, { request_id, concept: input, level }, userId, signal) };
-    }
-    if (mode === "practice") {
         return {
             mode,
-            result: await generateTutorPractice(
+            result: await explainWithTutor(
                 documentId,
-                {
-                    request_id,
-                    difficulty,
-                    mcq_count,
-                    short_answer_count,
-                    ...(input && { topic: input }),
-                },
+                { request_id, concept: input, level: options.level },
                 userId,
                 signal,
             ),
         };
     }
-    const points = rubricPoints(rubric);
-    const selection = item
-        ? { practice_id: item.practice_id, item_index: item.item_index }
-        : { question: question.trim(), ...(points.length && { rubric_points: points }) };
-    return {
-        mode,
-        question: item?.prompt ?? question.trim(),
-        result: await gradeWithTutor(
-            documentId,
-            {
-                request_id,
-                answer: input,
-                ...selection,
-            },
-            userId,
-            signal,
-        ),
-    };
+    return { mode, result: await generateTutorPractice(documentId, { request_id, topic: input }, userId, signal) };
 }
 
 export function errorMessage(error: unknown, fromPractice: boolean) {
@@ -105,7 +53,7 @@ export function errorMessage(error: unknown, fromPractice: boolean) {
         if (error.code === "budget") return "The request and passages are too long to fit together. Try making the input shorter.";
         if (error.status === 401) return "Your sign-in expired. Sign in again to continue.";
         if (error.status === 404 && fromPractice)
-            return "This practice set is no longer available for grading. Generate a new set or use a custom question.";
+            return "This practice set is no longer available for grading. Generate a new set.";
         if (error.status === 404) return "This document is no longer available.";
         if (error.status === 429 || error.code === "rate_limited")
             return "The AI request limit has been reached. Try again after the quota resets.";
@@ -158,121 +106,167 @@ function Evidence({ result }: { result: TutorEvidence }) {
     );
 }
 
-function PracticeQuestions({ practice, onGrade }: { practice: TutorPracticeSet; onGrade?: (index: number) => void }) {
-    const [selected, setSelected] = useState<Record<number, number>>({});
-    const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+type PracticeQuestion = TutorPracticeSet["questions"][number];
+type GradingProps = {
+    documentId: number;
+    userId: string;
+    grading: boolean;
+    onRemaining: (remaining: number) => void;
+};
 
-    const reveal = (key: string) => setRevealed((previous) => ({ ...previous, [key]: true }));
+function MultipleChoice({ item }: { item: Extract<PracticeQuestion, { type: "mcq" }> }) {
+    const group = useId();
+    const [selected, setSelected] = useState<number | null>(null);
+    const [revealed, setRevealed] = useState(false);
+    const showSolution = selected !== null || revealed;
+    return (
+        <fieldset className="min-w-0 space-y-2 rounded-xl border border-border p-3">
+            <legend className="px-1 font-semibold">{item.question}</legend>
+            {item.options.map((option, index) => (
+                <label key={index} className="flex items-start gap-2">
+                    <input
+                        type="radio"
+                        name={group}
+                        className="mt-1 shrink-0 accent-primary"
+                        checked={selected === index}
+                        disabled={showSolution}
+                        onChange={() => setSelected(index)}
+                    />
+                    {option}
+                </label>
+            ))}
+            {showSolution ? (
+                <div className="space-y-1" role="status">
+                    {selected !== null && (
+                        <p className="font-semibold">{selected === item.correct_index ? "Correct" : "Incorrect"}</p>
+                    )}
+                    <p>Correct answer: {item.options[item.correct_index]}</p>
+                    <p>{item.explanation}</p>
+                </div>
+            ) : (
+                <button type="button" className={BUTTON} onClick={() => setRevealed(true)}>
+                    Reveal answer
+                </button>
+            )}
+        </fieldset>
+    );
+}
+
+function WrittenQuestion({
+    item,
+    practiceId,
+    documentId,
+    userId,
+    grading,
+    onRemaining,
+}: {
+    item: Exclude<PracticeQuestion, { type: "mcq" }>;
+    practiceId: string;
+} & GradingProps) {
+    const [draft, setDraft] = useState("");
+    const [pending, setPending] = useState(false);
+    const [error, setError] = useState("");
+    const [feedback, setFeedback] = useState<{ answer: string; grade: TutorGradeResult }>();
+    const request = useRef<AbortController | null>(null);
+    const answer = draft.trim();
+    const grade = feedback?.answer === answer ? feedback.grade : undefined;
+    const canSubmit = grading && !pending && !!answer && !grade;
+
+    useEffect(() => () => request.current?.abort(), []);
+
+    const submit = async (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        if (!canSubmit || request.current) return;
+
+        const controller = new AbortController();
+        request.current = controller;
+        setPending(true);
+        setError("");
+        try {
+            const result = await gradeWithTutor(
+                documentId,
+                { request_id: crypto.randomUUID(), practice_id: practiceId, item_index: item.item_index, answer },
+                userId,
+                controller.signal,
+            );
+            if (controller.signal.aborted) return;
+            setFeedback({ answer, grade: result });
+            onRemaining(result.remaining);
+        } catch (failure) {
+            if (!controller.signal.aborted) setError(errorMessage(failure, true));
+        } finally {
+            request.current = null;
+            if (!controller.signal.aborted) setPending(false);
+        }
+    };
 
     return (
-        <section className={RESULT}>
-            <h3 className="font-semibold">{practice.topic_focus}</h3>
-            {practice.mcq_questions.map((item, index) => {
-                const attempted = selected[index] !== undefined;
-                const showSolution = attempted || revealed[`mcq-${index}`];
-                return (
-                    <fieldset key={index} className="min-w-0 space-y-2 rounded-xl border border-border p-3">
-                        <legend className="px-1 font-semibold">{item.question}</legend>
-                        {item.options.map((option, optionIndex) => (
-                            <label key={optionIndex} className="flex items-start gap-2">
-                                <input
-                                    type="radio"
-                                    name={`tutor-${practice.practice_id}-${index}`}
-                                    className="mt-1 shrink-0 accent-primary"
-                                    checked={selected[index] === optionIndex}
-                                    disabled={showSolution}
-                                    onChange={() => setSelected((previous) => ({ ...previous, [index]: optionIndex }))}
-                                />
-                                {option}
-                            </label>
-                        ))}
-                        {showSolution ? (
-                            <div className="space-y-1">
-                                {attempted && (
-                                    <p className="font-semibold">{selected[index] === item.correct_index ? "Correct" : "Incorrect"}</p>
-                                )}
-                                <p>Correct answer: {item.options[item.correct_index]}</p>
-                                <p>{item.explanation}</p>
-                            </div>
-                        ) : (
-                            <button type="button" className={BUTTON} onClick={() => reveal(`mcq-${index}`)}>
-                                Reveal answer
-                            </button>
-                        )}
-                    </fieldset>
-                );
-            })}
-            {practice.short_answer_prompts.map((item, index) => (
-                <div key={index} className="space-y-2 rounded-xl border border-border p-3">
-                    <h4 className="font-semibold">{item.prompt}</h4>
-                    {revealed[`short-${index}`] && (
-                        <div className="space-y-2">
-                            <TextList title="Rubric" items={item.rubric_points} />
-                            <p>{item.sample_answer}</p>
+        <form className="space-y-2" onSubmit={submit}>
+            <fieldset className="min-w-0 space-y-2 rounded-xl border border-border p-3">
+                <legend className="px-1 font-semibold">{item.prompt}</legend>
+                <label className="block space-y-1">
+                    <span className="text-xs font-medium">Your answer</span>
+                    <textarea
+                        className="block w-full resize-y rounded-lg border border-border bg-surface p-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-50"
+                        rows={item.type === "long_answer" ? 5 : 3}
+                        maxLength={3000}
+                        value={draft}
+                        disabled={!grading || pending}
+                        onChange={(event) => {
+                            setDraft(event.target.value);
+                            setError("");
+                        }}
+                    />
+                </label>
+                <button type="submit" className={BUTTON} disabled={!canSubmit}>
+                    {pending ? "Grading…" : "Submit answer"}
+                </button>
+                {error && <p role="alert">{error}</p>}
+                {grade && (
+                    <section className="space-y-2 border-t border-border pt-2">
+                        <h4 className="font-semibold">Practice feedback</h4>
+                        <p className="font-semibold capitalize" role="status">
+                            {grade.score}/10 · {grade.verdict}
+                        </p>
+                        <p className="whitespace-pre-wrap">{grade.feedback}</p>
+                        <TextList title="Strengths" items={grade.strengths} />
+                        <TextList title="Missing points" items={grade.missing_points} />
+                        <div>
+                            <h5 className="font-semibold">Model answer</h5>
+                            <p className="whitespace-pre-wrap">{grade.model_answer}</p>
                         </div>
-                    )}
-                    <div className="flex flex-wrap gap-2">
-                        {onGrade && (
-                            <button type="button" className={BUTTON} onClick={() => onGrade(index)}>
-                                Grade my answer
-                            </button>
-                        )}
-                        {!revealed[`short-${index}`] && (
-                            <button type="button" className={BUTTON} onClick={() => reveal(`short-${index}`)}>
-                                Reveal sample answer
-                            </button>
-                        )}
-                    </div>
-                </div>
-            ))}
-            <Evidence result={practice} />
-        </section>
+                        <Evidence result={grade} />
+                    </section>
+                )}
+            </fieldset>
+        </form>
     );
 }
 
 export function TutorCard({
     reply,
-    onGrade,
     onFollowUp,
+    ...gradingProps
 }: {
     reply: TutorReply;
-    onGrade?: (item: PracticeItem) => void;
     onFollowUp: (mode: "practice" | "explain") => void;
-}) {
+} & GradingProps) {
     if (reply.mode === "practice") {
         const practice = reply.result;
         return (
-            <PracticeQuestions
-                practice={practice}
-                onGrade={
-                    onGrade &&
-                    ((index) =>
-                        onGrade({
-                            practice_id: practice.practice_id,
-                            item_index: index,
-                            prompt: practice.short_answer_prompts[index].prompt,
-                        }))
-                }
-            />
-        );
-    }
-    if (reply.mode === "grade") {
-        const grade = reply.result;
-        return (
-            <section className={RESULT}>
-                <p>{reply.question}</p>
-                <h3 className="font-semibold">Practice feedback</h3>
-                <p className="font-semibold capitalize">
-                    {grade.score}/10 · {grade.verdict}
-                </p>
-                <p className="whitespace-pre-wrap">{grade.feedback}</p>
-                <TextList title="Strengths" items={grade.strengths} />
-                <TextList title="Missing points" items={grade.missing_points} />
-                <div>
-                    <h4 className="font-semibold">Model answer</h4>
-                    <p>{grade.model_answer}</p>
-                </div>
-                <Evidence result={grade} />
+            <section key={`${gradingProps.userId}-${gradingProps.documentId}-${practice.practice_id}`} className={RESULT}>
+                <h3 className="font-semibold">{practice.topic_focus}</h3>
+                {!gradingProps.grading && practice.questions.some((item) => item.type !== "mcq") && (
+                    <p className="text-muted">Grading is currently unavailable.</p>
+                )}
+                {practice.questions.map((item, index) =>
+                    item.type === "mcq" ? (
+                        <MultipleChoice key={index} item={item} />
+                    ) : (
+                        <WrittenQuestion key={index} item={item} practiceId={practice.practice_id} {...gradingProps} />
+                    ),
+                )}
+                <Evidence result={practice} />
             </section>
         );
     }

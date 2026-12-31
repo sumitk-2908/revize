@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 from app import ai_admission, llm, llm_budget, rag
 from app.routers import ai_assistant as assistant
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 router = APIRouter(prefix="/documents/{document_id}/tutor")
 TEXT = r"^[^\x00]+$"
@@ -23,37 +23,13 @@ class ExplainRequest(TutorRequest):
 
 
 class PracticeRequest(TutorRequest):
-    difficulty: Literal["easy", "medium", "hard"] = "medium"
-    topic: str | None = Field(None, min_length=1, max_length=256, pattern=TEXT)
-    mcq_count: int = Field(3, strict=True, ge=0, le=5)
-    short_answer_count: int = Field(2, strict=True, ge=0, le=3)
-
-    @model_validator(mode="after")
-    def nonempty(self):
-        if not self.mcq_count and not self.short_answer_count:
-            raise ValueError("Choose at least one question.")
-        return self
+    topic: str | None = Field(None, min_length=1, max_length=2000, pattern=TEXT)
 
 
 class GradeRequest(TutorRequest):
     answer: str = Field(min_length=1, max_length=3000, pattern=TEXT)
-    practice_id: UUID | None = None
-    item_index: int | None = Field(None, strict=True, ge=0, le=2)
-    question: str | None = Field(None, min_length=1, max_length=1000, pattern=TEXT)
-    rubric_points: list[llm.RubricPoint] | None = Field(None, min_length=1, max_length=8)
-
-    @model_validator(mode="after")
-    def one_prompt(self):
-        if self.practice_id is not None:
-            if (
-                self.item_index is None
-                or self.question is not None
-                or self.rubric_points is not None
-            ):
-                raise ValueError("Use only the original practice prompt.")
-        elif self.question is None or self.item_index is not None:
-            raise ValueError("Provide a custom question or a practice item.")
-        return self
+    practice_id: UUID
+    item_index: int = Field(strict=True, ge=0, lt=llm.MAX_PRACTICE)
 
 
 class Source(BaseModel):
@@ -76,7 +52,16 @@ class Explanation(Evidence, llm.TutorExplanation):
     pass
 
 
-class Practice(Evidence, llm.TutorPracticeSet):
+class WrittenItem(llm.WrittenPrompt):
+    item_index: int = Field(ge=0, lt=llm.MAX_PRACTICE)
+
+
+class Practice(Evidence):
+    difficulty: Literal["easy", "medium", "hard"]
+    topic_focus: str
+    questions: list[llm.PracticeChoice | WrittenItem] = Field(
+        min_length=1, max_length=llm.MAX_PRACTICE
+    )
     practice_id: UUID
 
 
@@ -105,25 +90,6 @@ async def _practice_items(actor, document_id, revision, practice_id, items=None)
     raise HTTPException(503, "Practice storage unavailable.")
 
 
-def _checked(result, sources):
-    if isinstance(result, llm.LLMFailure):
-        if result.code == "rate_limited":
-            raise ai_admission.throttled(delay=result.retry_after or 60)
-        if result.code == "budget":
-            raise HTTPException(422, {"code": "budget"})
-        raise HTTPException(503, "Could not generate tutor feedback.")
-    packed = sources[: result.source_count]
-    cited = sorted(set(result.data.cited))
-    if (
-        result.data.result is None
-        or not cited
-        or min(cited) < 1
-        or max(cited) > len(packed)
-    ):
-        raise HTTPException(422, {"code": "no_evidence"})
-    return result.data.result, packed, cited
-
-
 async def _run(
     actor, document_id, payload: ExplainRequest | PracticeRequest | GradeRequest
 ):
@@ -140,18 +106,14 @@ async def _run(
         query = payload.concept
     elif isinstance(payload, PracticeRequest):
         feature = "tutor_practice"
-        query = payload.topic or "overview"
+        query = rag.practice_query(payload.topic)
     else:
         feature = "tutor_grade"
-        question, rubric = payload.question, payload.rubric_points
-        if payload.practice_id is not None:
-            items = await _practice_items(
-                actor, document_id, revision, payload.practice_id
-            )
-            if payload.item_index >= len(items):
-                raise HTTPException(404, "Practice item unavailable.")
-            item = items[payload.item_index]
-            question, rubric = item["prompt"], item["rubric_points"]
+        items = await _practice_items(actor, document_id, revision, payload.practice_id)
+        if payload.item_index >= len(items):
+            raise HTTPException(404, "Practice item unavailable.")
+        item = items[payload.item_index]
+        question, rubric = item["prompt"], item["rubric_points"]
         query = rag.grading_query(question, rubric)
 
     retrieved = await assistant.evidence(document_id, revision, query)
@@ -178,25 +140,29 @@ async def _run(
                 excerpts, title=title, **payload.model_dump(exclude={"request_id"})
             )
         else:
-            result = await llm.grade_short_answer(
+            result = await llm.grade_answer(
                 question, payload.answer, excerpts, rubric_points=rubric, title=title
             )
-        output, packed, cited = _checked(result, sources)
-        data = output.model_dump()
+        output, packed, cited = assistant.checked_tutor_result(result, sources)
+        data = output.model_dump(exclude={"questions"})
         if isinstance(payload, PracticeRequest):
-            if (
-                output.difficulty != payload.difficulty
-                or len(output.mcq_questions) != payload.mcq_count
-                or len(output.short_answer_prompts) != payload.short_answer_count
-            ):
-                raise HTTPException(
-                    503, "Generated questions did not match the request."
-                )
             data["practice_id"] = uuid4()
-            items = [
-                item.model_dump(exclude={"sample_answer"})
-                for item in output.short_answer_prompts
-            ]
+            data["questions"] = []
+            items = []
+            for question in output.questions:
+                if isinstance(question, llm.WrittenQuestion):
+                    data["questions"].append(
+                        WrittenItem(
+                            type=question.type,
+                            prompt=question.prompt,
+                            item_index=len(items),
+                        )
+                    )
+                    items.append(
+                        question.model_dump(include={"prompt", "rubric_points"})
+                    )
+                else:
+                    data["questions"].append(question)
             await _practice_items(
                 actor, document_id, revision, data["practice_id"], items
             )

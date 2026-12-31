@@ -141,7 +141,7 @@ so approval and revision checks continue to invalidate stale evidence.
 
 ## Tutor Lab
 
-Apply `20261228000003_ai_tutor.sql` after the chat migration. Run the backend suite against a disposable local database and verify the tutor routes with synthetic material. Confirm the selected provider?s processing and the pilot limits before enabling `AI_TUTOR_ENABLED`. Chat can remain disabled. Tutor requests reserve up to 6,000 input and 2,000 output tokens, with the provider dispatch checked against the fitted request. The shared student quota counts each action.
+Apply `20261228000003_ai_tutor.sql` after the chat migration. Apply `20261231000002_ai_tutor_practice_limit.sql` before deploying prompt-driven Practice to support up to eight written items per turn. Run the backend suite against a disposable local database and verify the tutor routes with synthetic material. Confirm the selected provider?s processing and the pilot limits before enabling `AI_TUTOR_ENABLED`. Chat can remain disabled. Tutor requests reserve up to 6,000 input and 2,000 output tokens, with the provider dispatch checked against the fitted request. The shared student quota counts each action.
 
 The service checks expiry at read time and clears expired sets during practice creation. Schedule the following maintenance query as database owner or service role to remove expired questions and rubrics even during idle periods.
 

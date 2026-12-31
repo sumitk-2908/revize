@@ -10,10 +10,10 @@ test.beforeEach(async ({ page }) => {
   await page.route("**/api/v1/ai/quota", route => route.fulfill({ json: { remaining: 4, limit: 5 } }));
   await page.route("**/chat/sessions", route => route.fulfill({ json: { items: [], next_cursor: null } }));
   await page.goto("/");
-  await expect(page.getByRole("button", { name: "Ask", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Suggested questions" })).toBeVisible();
 });
 
-test("guest opens Ask directly and can reach protected tabs by keyboard", async ({ page }) => {
+test("guest sees chat suggestions and can reach protected tabs by keyboard", async ({ page }) => {
   await expect(page.getByText(/Sign in to use Study AI/)).toBeVisible();
   await page.getByText("Flashcards · Quiz").press("Enter");
   await page.getByRole("tab", { name: /Quiz/ }).click();
@@ -28,12 +28,15 @@ test("published summary remains in HTML and guest makes no private requests", as
   });
   const response = await page.goto("/?summary=1");
   expect(await response?.text()).toContain("Published overview");
-  await expect(page.getByRole("button", { name: "Ask", exact: true })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Suggested questions" })).toBeVisible();
   expect(reads).toBe(0);
   await page.getByText("Alice").click();
   await expect(page.getByRole("textbox")).toBeVisible();
-  await page.getByRole("group", { name: "Suggested questions" }).getByRole("button").first().click();
-  await expect(page.getByLabel("Question", { exact: true })).toHaveValue("What are the main ideas in this document?");
+  const suggestions = page.getByRole("group", { name: "Suggested questions" });
+  await expect(suggestions.getByRole("button")).toHaveCount(2);
+  await suggestions.getByRole("button", { name: /Explain the main ideas in this document/ }).click();
+  await expect(page.getByLabel("Question", { exact: true })).toHaveValue("Explain the main ideas in this document");
+  await expect(page.getByRole("button", { name: "Choose mode" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "New chat" })).toHaveCount(0);
   await page.getByRole("button", { name: "Data retention and privacy details" }).click();
   await expect(page.getByText(/Sarvam AI processes your question/)).toBeVisible();

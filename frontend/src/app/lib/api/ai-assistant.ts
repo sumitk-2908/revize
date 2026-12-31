@@ -75,19 +75,9 @@ export type HybridSearchResponse = z.infer<typeof hybridSearchResponse>;
 
 const tutorDifficulty = z.enum(["easy", "medium", "hard"]);
 export type TutorLevel = "eli5" | "undergrad" | "exam_prep";
-export type TutorDifficulty = z.infer<typeof tutorDifficulty>;
 export type TutorExplainRequest = { request_id: string; concept: string; level: TutorLevel };
-export type TutorPracticeRequest = {
-  request_id: string;
-  topic?: string;
-  difficulty: TutorDifficulty;
-  mcq_count: number;
-  short_answer_count: number;
-};
-export type TutorGradeRequest = { request_id: string; answer: string } & (
-  | { practice_id: string; item_index: number }
-  | { question: string; rubric_points?: string[] }
-);
+export type TutorPracticeRequest = { request_id: string; topic: string };
+export type TutorGradeRequest = { request_id: string; answer: string; practice_id: string; item_index: number };
 
 const tutorEvidence = {
   sources: z.array(chatSource),
@@ -101,22 +91,26 @@ const tutorExplanation = z.object({
   example: z.string(),
   common_pitfall: z.string(),
 });
+const tutorPracticeQuestion = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("mcq"),
+    question: z.string(),
+    options: z.array(z.string()).min(2),
+    correct_index: z.number().int().nonnegative(),
+    explanation: z.string(),
+  }).refine((question) => question.correct_index < question.options.length),
+  z.object({
+    type: z.enum(["short_answer", "long_answer"]),
+    prompt: z.string(),
+    item_index: z.number().int().nonnegative(),
+  }),
+]);
 const tutorPracticeSet = z.object({
   ...tutorEvidence,
   practice_id: z.string().uuid(),
   difficulty: tutorDifficulty,
   topic_focus: z.string(),
-  mcq_questions: z.array(z.object({
-    question: z.string(),
-    options: z.array(z.string()),
-    correct_index: z.number().int().nonnegative(),
-    explanation: z.string(),
-  }).refine((question) => question.correct_index < question.options.length)),
-  short_answer_prompts: z.array(z.object({
-    prompt: z.string(),
-    rubric_points: z.array(z.string()),
-    sample_answer: z.string(),
-  })),
+  questions: z.array(tutorPracticeQuestion).min(1).max(8),
 });
 const tutorGradeResult = z.object({
   ...tutorEvidence,

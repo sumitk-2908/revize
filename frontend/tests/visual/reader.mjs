@@ -49,11 +49,12 @@ try {
       await checkFit();
     } else {
       await expect(button("Download document")).toBeVisible();
-      await button("Collapse side panel").click();
-      await expect(button("Expand side panel")).toBeVisible();
+      await button("Study AI").click();
+      await button("Close Study AI").click();
+      await expect(button("Study AI")).toBeVisible();
       await checkFit();
-      await button("Expand side panel").click();
-      await expect(button("Collapse side panel")).toBeVisible();
+      await button("Study AI").click();
+      await expect(button("Close Study AI")).toBeVisible();
       await checkFit();
     }
     await button("Use dark page mode").click();

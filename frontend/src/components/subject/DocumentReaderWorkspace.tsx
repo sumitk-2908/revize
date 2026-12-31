@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { BookOpen, PanelRightClose, PanelRightOpen, X } from "lucide-react";
+import { BookOpen, X } from "lucide-react";
 import { useSidebar } from "@/app/context/SidebarContext";
 import type { DocumentWithAnalytics } from "@/app/lib/document-types";
 import DocumentDiscussionButton from "@/components/discussions/DocumentDiscussionButton";
@@ -46,7 +46,7 @@ export default function DocumentReaderWorkspace({
         return () => setReaderCollapsed(null);
     }, [documentMeta.id, isDesktop, setReaderCollapsed]);
 
-    const [isPaneCollapsed, setIsPaneCollapsed] = useState(false);
+    const [isPanelOpen, setIsPanelOpen] = useState(false);
     const [isMobileOpen, setIsMobileOpen] = useState(false);
     const [pdfLocation, setPdfLocation] = useState<{ pageNumber: number; pageCount: number }>();
     const panelClose = useRef<HTMLButtonElement>(null);
@@ -57,7 +57,6 @@ export default function DocumentReaderWorkspace({
             key={documentMeta.id}
             documentId={documentMeta.id}
             documentTitle={documentMeta.title}
-            pageCount={pdfLocation?.pageCount ?? documentMeta.page_count}
             summary={summary}
             embedded
             renderCommunityAction={(question) => (
@@ -67,15 +66,15 @@ export default function DocumentReaderWorkspace({
                 <button
                     ref={panelClose}
                     type="button"
-                    aria-label="Collapse side panel"
-                    title="Collapse side panel"
+                    aria-label="Close Study AI"
+                    title="Close Study AI"
                     onClick={() => {
-                        setIsPaneCollapsed(true);
+                        setIsPanelOpen(false);
                         requestAnimationFrame(() => panelExpand.current?.focus());
                     }}
                     className={ICON_BUTTON}
                 >
-                    <PanelRightClose size={16} strokeWidth={1.5} aria-hidden="true" />
+                    <X size={16} strokeWidth={1.5} aria-hidden="true" />
                 </button>
             ) : (
                 <Dialog.Close asChild>
@@ -91,6 +90,22 @@ export default function DocumentReaderWorkspace({
         <div className="min-w-0 space-y-3">
             <div className="flex min-w-0 items-center gap-2">
                 <Breadcrumb className="mb-0 min-w-0 flex-1" />
+                {isDesktop && (
+                    <button
+                        ref={panelExpand}
+                        type="button"
+                        aria-controls="study-panel"
+                        aria-expanded={isPanelOpen}
+                        onClick={() => {
+                            setIsPanelOpen(!isPanelOpen);
+                            if (!isPanelOpen) requestAnimationFrame(() => panelClose.current?.focus());
+                        }}
+                        className="hidden shrink-0 items-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 py-1.5 text-xs font-medium hover:bg-surface-hover aria-expanded:bg-accent lg:inline-flex"
+                    >
+                        <BookOpen size={15} aria-hidden="true" />
+                        Study AI
+                    </button>
+                )}
                 <div className="shrink-0">
                     <DocumentDiscussionButton documentMeta={documentMeta} pageNumber={pdfLocation?.pageNumber} />
                 </div>
@@ -101,34 +116,16 @@ export default function DocumentReaderWorkspace({
                     <PDFViewerWrapper documentMeta={documentMeta} className="h-full" onPdfLocationChange={setPdfLocation} />
                 </div>
                 {isDesktop && (
-                    <>
-                        <aside
-                            aria-label="Document study panel"
-                            hidden={isPaneCollapsed}
-                            className={isPaneCollapsed
-                                ? "hidden"
-                                : "hidden min-h-0 w-[380px] shrink-0 overflow-hidden rounded-2xl border border-border bg-surface lg:block xl:w-[420px]"}
-                        >
-                            {studyTools}
-                        </aside>
-                        {isPaneCollapsed && (
-                            <div className="hidden w-11 shrink-0 flex-col items-center rounded-2xl border border-border bg-surface py-2.5 lg:flex">
-                                <button
-                                    ref={panelExpand}
-                                    type="button"
-                                    aria-label="Expand side panel"
-                                    title="Expand Study AI"
-                                    onClick={() => {
-                                        setIsPaneCollapsed(false);
-                                        requestAnimationFrame(() => panelClose.current?.focus());
-                                    }}
-                                    className={ICON_BUTTON}
-                                >
-                                    <PanelRightOpen size={16} strokeWidth={1.5} aria-hidden="true" />
-                                </button>
-                            </div>
-                        )}
-                    </>
+                    <aside
+                        id="study-panel"
+                        aria-label="Document study panel"
+                        hidden={!isPanelOpen}
+                        className={!isPanelOpen
+                            ? "hidden"
+                            : "hidden min-h-0 w-[380px] shrink-0 overflow-hidden rounded-2xl border border-border bg-surface lg:block xl:w-[420px]"}
+                    >
+                        {studyTools}
+                    </aside>
                 )}
             </div>
 

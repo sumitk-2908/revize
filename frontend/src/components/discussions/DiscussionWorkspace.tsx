@@ -266,9 +266,6 @@ export default function DiscussionWorkspace({
                 onClick={() => navigate({ thread: t.id }, !active)}
               >
                 <span className="flex items-center gap-2 font-medium text-foreground">
-                  <span className="rounded-md border border-border-strong bg-surface px-1.5 py-0.5">
-                    {t.post_type === "question" ? "Q" : "D"}
-                  </span>
                   <span className="truncate text-sm">{t.title}</span>
                   {t.is_pinned && <Pin size={13} />}
                 </span>

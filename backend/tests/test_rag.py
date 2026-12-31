@@ -3,12 +3,12 @@ from types import SimpleNamespace
 from unittest.mock import Mock, call
 
 import pytest
-
 from app.file_types import MAX_EXTRACTED_TEXT_CHARS
 from app.rag import (
     CHUNK_CHARS,
     CHUNK_OVERLAP,
     chunk_document,
+    practice_query,
     retrieve_document,
 )
 
@@ -254,3 +254,11 @@ def test_unindexed_matching_is_bounded_and_distinguishes_no_evidence_from_pendin
 
     assert result["state"] == "no_evidence"
     assert result["passages"] == []
+
+@pytest.mark.parametrize("prompt", [None, "Quiz me!", "Give me 2 MCQs and a long answer"])
+def test_format_only_practice_uses_overview(prompt):
+    assert practice_query(prompt) == "overview"
+
+
+def test_practice_retrieves_topic_without_format_words():
+    assert practice_query("Give me three hard short-answer questions on linear approximation") == "linear approximation"

@@ -4,7 +4,7 @@ import { useEffect, useState, useRef, useCallback, type FormEvent, type ReactNod
 import {
   Loader2, ChevronLeft, ChevronRight,
   Share2, Link as LinkIcon, Check, Maximize, Minimize, Search, X,
-  ThumbsUp, Flag, BookOpen, Keyboard,
+  ThumbsUp, Flag, Keyboard,
   Download, File as FileIcon, FileText, FileSpreadsheet, Presentation,
   ChevronDown, Minus, Plus, Moon, Sun, MoreHorizontal
 } from "lucide-react";
@@ -1165,8 +1165,6 @@ export default function PDFViewerClient({
           )}
 
         </Tooltip.Provider>
-
-        {isFullscreen && <nav aria-label="Document breadcrumb" className={`absolute left-4 top-4 z-10 hidden items-center gap-2 rounded-lg bg-black/30 px-3 py-2 text-xs font-semibold text-white/70 backdrop-blur-sm transition-opacity duration-300 md:flex ${isHudVisible ? 'opacity-100' : 'opacity-0'}`}><BookOpen size={14} aria-hidden="true" /><span>Documents</span><span aria-hidden="true">/</span><span className="truncate">{documentMeta.title}</span></nav>}
 
         {resumedAt !== null && (
           <div role="status" className="flex shrink-0 flex-wrap items-center justify-center gap-1 border-b border-border bg-primary/5 px-4 py-2">

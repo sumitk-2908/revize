@@ -453,7 +453,7 @@ async def test_long_title(monkeypatch):
 @pytest.mark.asyncio
 async def test_private_tasks_do_not_fall_back(monkeypatch):
     calls = _install(monkeypatch, httpx.ReadTimeout("timeout"), fallback=True)
-    assert (await llm.grade_short_answer("why", "because", "text")).code == "timeout"
+    assert (await llm.grade_answer("why", "because", "text")).code == "timeout"
     assert len(calls) == 1
     assert calls[0]["body"]["model"] == llm.settings.LLM_GROQ_MODEL_STRONG
     assert (await llm.summarise_document("text")).retry_after > 0

@@ -137,6 +137,7 @@ test("posting a question from a filtered file sends the page and course only on 
   await expect(page.getByText("Join the discussion")).toBeHidden();
   await create.click();
   const form = page.getByRole("dialog", { name: "New post" });
+  await expect(form.getByRole("button", { name: /^(question|discussion)$/i })).toHaveCount(0);
   await expect(form.getByLabel("Page")).toHaveValue("12");
   await form.getByLabel("Title").fill("How do rotations work?");
   await form.getByLabel("Body").fill("Explain **rotations**");

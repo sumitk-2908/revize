@@ -126,6 +126,23 @@ def _terms(query: str) -> list[str]:
     return list(dict.fromkeys(word for word in words if word not in _QUERY_FILLER))[:12]
 
 
+_PRACTICE_FILLER = frozenset(
+    "quiz practice test ask generate create make prepare want need whole entire "  # noqa: SIM905
+    "questions question problems problem mcq mcqs multiple choice short long answer "
+    "answers written my grade mark easy medium hard mixed mix one two three four "
+    "five six seven eight nine ten".split()
+)
+
+
+def practice_query(prompt: str | None) -> str:
+    """Keep format instructions out of lexical search, including its 12-term limit."""
+    terms = (
+        word for word in _WORD.findall((prompt or "").casefold())
+        if word not in _QUERY_FILLER and word not in _PRACTICE_FILLER and not word.isdigit()
+    )
+    return " ".join(dict.fromkeys(terms)) or "overview"
+
+
 def grading_query(question: str, rubric: list[str] | None) -> str:
     """Keep rubric terms in the 12-term retrieval window even for long questions."""
     if not rubric:
