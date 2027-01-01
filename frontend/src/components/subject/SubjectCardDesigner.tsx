@@ -14,9 +14,7 @@ import {
   designInputFromSubject,
   hasCustomDesign,
   patternStyle,
-  resolveDesign,
   resolveSubjectDesign,
-  spanClass,
   type CardLayoutKey,
   type SubjectDesignInput,
   type SubjectTheme,
@@ -46,7 +44,7 @@ function LayoutSchematic({ layout, theme }: { layout: CardLayoutKey; theme: Subj
     <span className="relative block h-8 w-11 shrink-0 overflow-hidden rounded-md border border-border bg-background">
       {layout === "classic" && (
         <>
-          <span className="absolute inset-x-0 top-0 h-px bg-border-strong" />
+          <span className={`absolute top-0 left-1.5 h-0.5 w-3 ${fill}`} />
           <span className={`absolute top-2.5 left-1.5 size-3 rounded-sm ${fill} opacity-40`} />
         </>
       )}
@@ -187,7 +185,7 @@ export default function SubjectCardDesigner() {
   const before = subjects[selectedIndex - 1] ?? subjects[selectedIndex + 2] ?? null;
   const after = subjects[selectedIndex + 1] ?? subjects[selectedIndex - 2] ?? null;
 
-  const preview = selected ? resolveDesign(selected.slug, draft) : null;
+  const preview = selected ? resolveSubjectDesign({ ...selected, ...draft }) : null;
 
   if (loading) {
     return (
@@ -295,7 +293,7 @@ export default function SubjectCardDesigner() {
               <div>
                 <h2 className="text-xl font-bold tracking-tight text-foreground">{selected.name}</h2>
                 <p className="text-xs font-medium text-muted">
-                  Live preview beside its neighbours{countsLoaded ? "" : " · sample resource counts"}
+                  Live preview{countsLoaded ? "" : " · sample resource counts"}
                 </p>
               </div>
               {isDirty && (
@@ -307,10 +305,10 @@ export default function SubjectCardDesigner() {
 
             <div className="rounded-xl bg-background p-4">
               <div
-                className={`grid grid-cols-1 gap-4 ${preview.span === "wide" ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}
+                className={`grid grid-cols-1 gap-4 ${preview.span === "wide" ? "xl:grid-cols-4" : "xl:grid-cols-3"}`}
               >
                 {before && (
-                  <div className="hidden opacity-60 sm:flex">
+                  <div className="hidden opacity-60 xl:flex">
                     <SubjectCard
                       name={before.name}
                       count={countFor(before)}
@@ -318,11 +316,11 @@ export default function SubjectCardDesigner() {
                     />
                   </div>
                 )}
-                <div className={`flex ${spanClass(preview.span)}`}>
+                <div className={`flex min-w-0 ${preview.span === "wide" ? "xl:col-span-2" : ""}`}>
                   <SubjectCard name={selected.name} count={countFor(selected)} design={preview} />
                 </div>
                 {after && (
-                  <div className="hidden opacity-60 sm:flex">
+                  <div className="hidden opacity-60 xl:flex">
                     <SubjectCard
                       name={after.name}
                       count={countFor(after)}
@@ -337,8 +335,17 @@ export default function SubjectCardDesigner() {
           <div className="space-y-5 rounded-2xl border border-border bg-surface p-5 shadow-sm">
             <Field label="Colour" hint={preview.theme.label}>
               <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  aria-label="Automatic colour"
+                  aria-pressed={!draft.card_theme}
+                  onClick={() => update({ card_theme: null })}
+                  className="min-h-11 min-w-11 rounded-lg border border-border text-xs font-medium aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+                >
+                  Auto
+                </button>
                 {SUBJECT_THEMES.map(theme => {
-                  const active = preview.theme.key === theme.key;
+                  const active = draft.card_theme === theme.key;
                   return (
                     <button
                       key={theme.key}
@@ -347,10 +354,10 @@ export default function SubjectCardDesigner() {
                       aria-label={theme.label}
                       aria-pressed={active}
                       onClick={() => update({ card_theme: theme.key })}
-                      className={`motion-hover size-8 rounded-full ${theme.fill} ${
+                      className={`motion-hover size-11 rounded-full ${theme.fill} ${
                         active
                           ? "ring-2 ring-foreground ring-offset-2 ring-offset-surface"
-                          : "opacity-60 hover:opacity-100"
+                          : "hover:ring-2 hover:ring-border"
                       }`}
                     />
                   );
@@ -358,10 +365,19 @@ export default function SubjectCardDesigner() {
               </div>
             </Field>
 
-            <Field label="Icon">
-              <div className="custom-scrollbar grid max-h-40 grid-cols-8 gap-2 overflow-y-auto pr-1 sm:grid-cols-10">
+            <Field label="Icon" hint={SUBJECT_ICONS.find(option => option.key === preview.iconKey)?.label}>
+              <div className="custom-scrollbar grid max-h-48 grid-cols-[repeat(auto-fill,minmax(44px,1fr))] gap-2 overflow-y-auto p-1">
+                <button
+                  type="button"
+                  aria-label="Automatic icon"
+                  aria-pressed={!draft.card_icon}
+                  onClick={() => update({ card_icon: null })}
+                  className="min-h-11 min-w-11 rounded-lg border border-border text-xs font-medium aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+                >
+                  Auto
+                </button>
                 {SUBJECT_ICONS.map(({ key, label, icon: Icon }) => {
-                  const active = preview.iconKey === key;
+                  const active = draft.card_icon === key;
                   return (
                     <button
                       key={key}

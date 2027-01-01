@@ -175,7 +175,7 @@ export default function SubjectGrid({ heading: Heading, subjects, subjectCounts,
             const count = subjectCounts[sub.name.toUpperCase()] || 0;
 
             return (
-              <ScrollReveal key={sub.slug} layout className={`flex w-full ${spanClass(design.span)}`} transition={{ duration: 0.28, delay: Math.min(index * 0.035, 0.21), ease: [0.22, 1, 0.36, 1] }}>
+              <ScrollReveal role="listitem" key={sub.slug} layout className={`flex w-full ${spanClass(design.span)}`} transition={{ duration: 0.28, delay: Math.min(index * 0.035, 0.21), ease: [0.22, 1, 0.36, 1] }}>
                 <SubjectCard
                   name={sub.name}
                   count={count}
