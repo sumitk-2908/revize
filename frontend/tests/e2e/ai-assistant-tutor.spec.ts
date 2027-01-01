@@ -184,7 +184,7 @@ test("mode picker and suggested questions share the composer and conversation", 
     explanations++;
     return route.fulfill({ json: explanation });
   });
-  await page.goto("/");
+  await page.goto("/?title=Linear%20approximation");
   await page.getByText("Alice").click();
   const suggestions = page.getByRole("group", { name: "Suggested questions" });
   await expect(suggestions.getByRole("button")).toHaveCount(3);
@@ -197,13 +197,15 @@ test("mode picker and suggested questions share the composer and conversation", 
   await expect(page.getByRole("menuitem")).toHaveCount(2);
   await expect(page.getByRole("menuitem", { name: "Practice", exact: true })).toBeVisible();
   await page.getByRole("menuitem", { name: "Explain", exact: true }).click();
-  await suggestions.getByRole("button", { name: /Explain the main ideas in this document/ }).click();
-  await expect(page.getByLabel("Concept or excerpt")).toHaveValue("Explain the main ideas in this document");
-  await suggestions.getByRole("button", { name: /Show me a worked example of this document/ }).click();
-  await expect(page.getByLabel("Concept or excerpt")).toHaveValue("Show me a worked example of this document");
-  await suggestions.getByRole("button", { name: /Give me 2 MCQs and 1 short answer on this document and grade my written answer/ }).click();
+  const first = suggestions.getByRole("button").first();
+  await expect(first).toHaveAccessibleName(/^Ask What are the key points in Linear approximation/);
+  await first.click();
+  await expect(page.getByLabel("Question", { exact: true })).toHaveValue("What are the key points in Linear approximation, and which pages cover them?");
+  await suggestions.getByRole("button", { name: /Show me a worked example of Linear approximation/ }).click();
+  await expect(page.getByLabel("Concept or excerpt")).toHaveValue("Show me a worked example of Linear approximation");
+  await suggestions.getByRole("button", { name: /Give me 2 MCQs and 1 short answer on Linear approximation and grade my written answer/ }).click();
   await expect(page.getByLabel("Topic", { exact: true })).toHaveValue(
-    "Give me 2 MCQs and 1 short answer on this document and grade my written answer",
+    "Give me 2 MCQs and 1 short answer on Linear approximation and grade my written answer",
   );
   expect(explanations).toBe(0);
   await picker.click();

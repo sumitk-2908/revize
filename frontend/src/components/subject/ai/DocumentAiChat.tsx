@@ -28,7 +28,6 @@ import {
     type AiStatus,
 } from "@/app/lib/api/ai-assistant";
 import { InfoDisclosure } from "./InfoDisclosure";
-import { splitKeyPoint } from "../study/payload";
 import { useAiAccount, type AiAccount } from "./useAiAccount";
 
 import { requestAuthPrompt } from "@/app/lib/auth-prompts";
@@ -36,7 +35,7 @@ import { defaults, errorMessage, runTutor, TutorCard, type Mode, type TutorOptio
 
 const modes = {
     ask: {
-        title: "Chat",
+        title: "Ask",
         icon: MessageCircle,
         hint: "Find a passage",
         label: "Question",
@@ -54,7 +53,7 @@ const modes = {
     practice: {
         title: "Practice",
         icon: ListChecks,
-        hint: "Quiz me on this file",
+        hint: "Practice with this file",
         label: "Topic",
         placeholder: "What would you like to practice?",
         limit: 2000,
@@ -68,11 +67,9 @@ const tones = {
 type Props = {
     documentId: number;
     documentTitle?: string;
-    keyPoints?: string[];
     panelAction?: ReactNode;
     renderCommunityAction?: (question: string) => ReactNode;
     status: AiStatus;
-    children: ReactNode;
 };
 type Turn = { id: string; after: string | undefined; input: string; reply: TutorReply };
 const BUTTON =
@@ -187,11 +184,9 @@ function ChatWorkspace({
     status,
     documentId,
     documentTitle,
-    keyPoints,
     panelAction,
     renderCommunityAction,
     account,
-    children,
 }: Props & { account: AiAccount | null | undefined }) {
     const available: Mode[] = [];
     if (status.chat) available.push("ask");
@@ -548,12 +543,12 @@ function ChatWorkspace({
     const savedCount = sessions?.items.length ?? 0;
     const hasConversation = !!sessionId || messages.items.length > 0 || turns.length > 0 || streaming;
     const documentName = documentTitle?.trim() || "this document";
-    const firstPoint = keyPoints?.find((point) => point.trim());
-    const point = firstPoint ? splitKeyPoint(firstPoint) : null;
-    const topic = (point ? (point.labelled ? point.label : point.body) : documentName).slice(0, 240);
+    const topic = documentName.slice(0, 240);
     const explanationMode = status.tutor ? "explain" : "ask";
     const starters: { key: Mode; prompt: string }[] = [
-        { key: explanationMode, prompt: `Explain the main ideas in ${topic}` },
+        status.chat
+            ? { key: "ask", prompt: `What are the key points in ${topic}, and which pages cover them?` }
+            : { key: "explain", prompt: `Explain the main ideas in ${topic}` },
         { key: explanationMode, prompt: `Show me a worked example of ${topic}` },
     ];
     if (status.tutor) starters.push({
@@ -694,7 +689,6 @@ function ChatWorkspace({
                 }}
                 className={`custom-scrollbar min-h-0 flex-1 overflow-y-auto p-3 ${hasConversation ? "space-y-3" : "flex flex-col"} ${menuOpen && !hasConversation ? "mb-40" : ""}`}
             >
-                {children}
                 {!hasConversation && !readingHistory && (
                     <div className="my-auto w-full shrink-0 space-y-3 py-3" role="group" aria-label="Suggested questions">
                         {starters.map(({ key, prompt }) => {
@@ -703,6 +697,7 @@ function ChatWorkspace({
                                 <button
                                     key={prompt}
                                     type="button"
+                                    aria-label={`${title} ${prompt}`}
                                     title={prompt}
                                     className="motion-hover block w-full rounded-2xl border border-border bg-surface p-4 text-left text-sm hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary"
                                     onClick={() => {

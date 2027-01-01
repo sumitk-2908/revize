@@ -2,7 +2,6 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RefreshCw, Sparkles } from "lucide-react";
 import {
-    type AiContentDocument,
     type AiTriageStatus,
     getAiTriageStatus,
     reextractAiContent,
@@ -28,7 +27,7 @@ function StatusField({ label, children }: { label: string; children: React.React
     );
 }
 
-export default function AiTriagePanel({ documentId, documentStatus }: { documentId: number; documentStatus: AiContentDocument["status"] | undefined }) {
+export default function AiTriagePanel({ documentId }: { documentId: number }) {
     const queryClient = useQueryClient();
     const triageKey = ["admin", "ai-content-triage", documentId];
     const [busy, setBusy] = useState<"triage" | "extract" | null>(null);
@@ -41,7 +40,7 @@ export default function AiTriagePanel({ documentId, documentStatus }: { document
     });
     const triage = query.data;
     const suggestion = triage?.suggestion;
-    const canTriage = (documentStatus === "approved" || documentStatus === "pending") && triage?.enabled && triage.configured;
+    const canTriage = triage?.enabled && triage.configured;
 
     async function run(action: NonNullable<typeof busy>) {
         setBusy(action);
@@ -50,11 +49,7 @@ export default function AiTriagePanel({ documentId, documentStatus }: { document
             const result = action === "triage"
                 ? await requestAiTriage(documentId)
                 : await reextractAiContent(documentId);
-            const refreshes = [queryClient.invalidateQueries({ queryKey: triageKey })];
-            if (action === "extract") {
-                refreshes.push(queryClient.invalidateQueries({ queryKey: ["admin", "ai-content", documentId] }));
-            }
-            await Promise.all(refreshes);
+            await queryClient.invalidateQueries({ queryKey: triageKey });
             setFeedback({ message: result.message });
         } catch (error) {
             setFeedback({ message: error instanceof Error ? error.message : "The request failed.", error: true });

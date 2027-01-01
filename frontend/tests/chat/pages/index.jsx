@@ -28,7 +28,7 @@ supabase.auth.onAuthStateChange = (notify) => {
 export function getServerSideProps({ query }) {
   return {
     props: {
-      summary: query.summary ? { text: "Published overview", keyPoints: [] } : null,
+      documentTitle: query.title || null,
       search: query.search === "1",
       triage: query.triage === "1",
     },
@@ -56,7 +56,7 @@ function SearchFixture() {
   );
 }
 
-export default function Fixture({ summary, search, triage }) {
+export default function Fixture({ documentTitle, search, triage }) {
   const [client] = useState(() => new QueryClient());
   return (
     <QueryClientProvider client={client}>
@@ -69,7 +69,7 @@ export default function Fixture({ summary, search, triage }) {
             <button onClick={() => changeAccount("admin-aal2")}>Verify admin MFA</button>
             <AiContentPanel documentId={7} title="Statistics notes" />
           </>
-        ) : search ? <SearchFixture /> : <AiStudyTools documentId={7} summary={summary} />}
+        ) : search ? <SearchFixture /> : <AiStudyTools documentId={7} documentTitle={documentTitle} />}
       </AuthProvider>
     </QueryClientProvider>
   );

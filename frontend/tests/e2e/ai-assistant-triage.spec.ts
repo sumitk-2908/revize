@@ -23,8 +23,8 @@ const pendingStatus: AiTriageStatus = {
 async function openPanel(page: Page, account = "Verify admin MFA") {
     await page.goto("/?triage=1");
     await page.getByRole("button", { name: account }).click();
-    await page.getByRole("button", { name: "AI Content" }).click();
-    return page.getByRole("dialog", { name: "AI Content" });
+    await page.getByRole("button", { name: "Triage & Index" }).click();
+    return page.getByRole("dialog", { name: "Triage & Index" });
 }
 
 test.beforeEach(async ({ page }) => {
@@ -37,13 +37,6 @@ test.beforeEach(async ({ page }) => {
 
 test("triage reports an AAL2 requirement and exposes suggestions only after verification", async ({ page }) => {
     let status = pendingStatus;
-    await page.route(artifactEndpoint, (route) => route.fulfill({
-        json: {
-            document: { id: 7, title: "Statistics notes", status: "pending", has_content_text: true },
-            versions: [],
-            llm_configured: false,
-        },
-    }));
     await page.route(triageEndpoint, async (route) => {
         const request = route.request();
         if (request.headers().authorization !== "Bearer admin-aal2") {
@@ -76,13 +69,12 @@ test("triage reports an AAL2 requirement and exposes suggestions only after veri
     });
 
     const dialog = await openPanel(page, "Alice");
-    const triage = dialog.getByRole("button", { name: "Triage & Index" });
-    await triage.click();
+    await expect(dialog.getByText(/Summary|Flashcards|Quiz|Generate draft/)).toHaveCount(0);
     await expect(dialog.getByRole("alert")).toHaveText(mfaError);
     await expect(dialog.getByRole("button", { name: "Generate suggestions" })).toHaveCount(0);
     await dialog.getByRole("button", { name: "Close" }).click();
     await page.getByRole("button", { name: "Verify admin MFA" }).click();
-    await page.getByRole("button", { name: "AI Content" }).click();
+    await page.getByRole("button", { name: "Triage & Index" }).click();
     await expect(dialog.getByText("3 of 4 pages with text · Partial extraction")).toBeVisible();
     await expect(dialog.getByText("Requires approval")).toBeVisible();
     await expect(dialog.getByText("Statistics module notes")).toBeVisible();
@@ -93,15 +85,8 @@ test("triage reports an AAL2 requirement and exposes suggestions only after veri
     await expect(dialog.getByRole("button", { name: "Publish selected" })).toHaveCount(0);
 });
 
-test("missing text offers re-extraction and refreshes the artifact readiness", async ({ page }) => {
+test("missing text offers re-extraction and refreshes the triage status", async ({ page }) => {
     let hasText = false;
-    await page.route(artifactEndpoint, (route) => route.fulfill({
-        json: {
-            document: { id: 7, title: "Statistics notes", status: "approved", has_content_text: hasText },
-            versions: [],
-            llm_configured: true,
-        },
-    }));
     await page.route(triageEndpoint, (route) => {
         expect(route.request().method()).toBe("GET");
         return route.fulfill({
@@ -123,64 +108,9 @@ test("missing text offers re-extraction and refreshes the artifact readiness", a
     });
 
     const dialog = await openPanel(page);
-    const generate = dialog.getByRole("button", { name: "Generate draft" });
-    await expect(generate).toBeDisabled();
-    await dialog.getByRole("button", { name: "Triage & Index" }).click();
     await expect(dialog.getByText("Missing extracted text", { exact: true })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Generate suggestions" })).toHaveCount(0);
     await dialog.getByRole("button", { name: "Re-extract text" }).click();
     await expect(dialog.getByRole("status")).toHaveText("Text re-extracted.");
     await expect(dialog.getByRole("button", { name: "Generate suggestions" })).toBeDisabled();
-    await dialog.getByRole("button", { name: "Summary" }).click();
-    await expect(generate).toBeEnabled();
-});
-
-test("generated drafts have a preview, provenance, publication and draft deletion", async ({ page }) => {
-    const draft = {
-        id: 1, kind: "summary", version: 1, status: "draft", source: "generated",
-        model: "actual-summary-model", payload: { summary: "A preview of the paper.", key_points: [] },
-    };
-    let versions: typeof draft[] = [];
-    await page.route(artifactEndpoint, (route) => {
-        expect(route.request().method()).toBe("GET");
-        return route.fulfill({
-            json: {
-                document: { id: 7, title: "Statistics notes", status: "approved", has_content_text: true },
-                versions,
-                llm_configured: true,
-            },
-        });
-    });
-    await page.route(`${artifactEndpoint}/generate`, (route) => {
-        const version = { ...draft, version: versions.length + 1 };
-        versions = [version, ...versions];
-        return route.fulfill({ json: { message: "Draft generated.", version } });
-    });
-    await page.route(`${artifactEndpoint}/publish`, (route) => {
-        expect(route.request().postDataJSON()).toEqual({ kind: "summary", version: 1 });
-        const version = { ...draft, status: "published" };
-        versions = [version];
-        return route.fulfill({ json: { message: "Version published.", version } });
-    });
-    await page.route(`${artifactEndpoint}/2?kind=summary`, (route) => {
-        expect(route.request().method()).toBe("DELETE");
-        versions = versions.filter(({ version }) => version !== 2);
-        return route.fulfill({ json: { message: "Draft deleted." } });
-    });
-
-    const dialog = await openPanel(page);
-    await expect(dialog.getByRole("textbox")).toHaveCount(0);
-    await expect(dialog.getByText("Prompt and schema")).toHaveCount(0);
-    const generate = dialog.getByRole("button", { name: "Generate draft" });
-    await generate.click();
-    await expect(dialog.getByText("A preview of the paper.")).toBeVisible();
-    await expect(dialog.getByText("actual-summary-model")).toBeVisible();
-    await dialog.getByRole("button", { name: "Publish selected" }).click();
-    await expect(dialog.getByRole("button", { name: "Version 1, published" })).toBeVisible();
-    await generate.click();
-    await expect(dialog.getByRole("button", { name: "Version 2, draft" })).toHaveAttribute("aria-pressed", "true");
-    page.once("dialog", (confirmation) => confirmation.accept());
-    await dialog.getByRole("button", { name: "Delete draft" }).click();
-    await expect(dialog.getByRole("button", { name: "Version 2, draft" })).toHaveCount(0);
-    await expect(dialog.getByRole("button", { name: "Version 1, published" })).toHaveAttribute("aria-pressed", "true");
 });

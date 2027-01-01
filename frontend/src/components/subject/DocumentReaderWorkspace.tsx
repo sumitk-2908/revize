@@ -9,7 +9,6 @@ import DocumentDiscussionButton from "@/components/discussions/DocumentDiscussio
 import PDFViewerWrapper from "@/components/pdf/PDFViewerWrapper";
 import Breadcrumb from "@/components/ui/Breadcrumb";
 import AiStudyTools from "@/components/subject/AiStudyTools";
-import type { SummaryContent } from "@/components/subject/study/payload";
 
 const DESKTOP_QUERY = "(min-width: 1024px)";
 
@@ -23,7 +22,7 @@ function getDesktopSnapshot() {
     return window.matchMedia(DESKTOP_QUERY).matches;
 }
 
-// Keep the published summary in the server render.
+// Render the desktop panel shell until the viewport is known.
 function getDesktopServerSnapshot() {
     return true;
 }
@@ -33,10 +32,8 @@ const ICON_BUTTON =
 
 export default function DocumentReaderWorkspace({
     documentMeta,
-    summary,
 }: {
-    documentMeta: Omit<DocumentWithAnalytics, "document_ai_content">;
-    summary: SummaryContent | null;
+    documentMeta: DocumentWithAnalytics;
 }) {
     const isDesktop = useSyncExternalStore(subscribeDesktop, getDesktopSnapshot, getDesktopServerSnapshot);
     const { setReaderCollapsed } = useSidebar();
@@ -57,7 +54,6 @@ export default function DocumentReaderWorkspace({
             key={documentMeta.id}
             documentId={documentMeta.id}
             documentTitle={documentMeta.title}
-            summary={summary}
             embedded
             renderCommunityAction={(question) => (
                 <DocumentDiscussionButton documentMeta={documentMeta} pageNumber={pdfLocation?.pageNumber} question={question} />
@@ -89,7 +85,7 @@ export default function DocumentReaderWorkspace({
     return (
         <div className="min-w-0 space-y-3">
             <div className="flex min-w-0 items-center gap-2">
-                <Breadcrumb className="mb-0 min-w-0 flex-1" />
+                <Breadcrumb mobileParent className="mb-0 min-w-0 flex-1" />
                 {isDesktop && (
                     <button
                         ref={panelExpand}
@@ -112,7 +108,7 @@ export default function DocumentReaderWorkspace({
             </div>
 
             <div className="flex min-w-0 flex-col lg:h-[calc(100dvh-8.5rem)] lg:min-h-[520px] lg:flex-row lg:gap-4">
-                <div className="h-[calc(100dvh-14.5rem)] min-h-[380px] min-w-0 flex-1 lg:h-full">
+                <div className="h-[calc(100dvh-14.5rem)] min-h-[380px] min-w-0 lg:h-full lg:flex-1">
                     <PDFViewerWrapper documentMeta={documentMeta} className="h-full" onPdfLocationChange={setPdfLocation} />
                 </div>
                 {isDesktop && (

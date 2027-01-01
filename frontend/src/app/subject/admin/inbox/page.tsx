@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "@/app/lib/api/core";
 import { updateDocumentStatus, getFlaggedDocuments, dismissDocumentFlags, bulkUpdateDocumentStatus } from "@/app/lib/api/moderation";
-import { Inbox, Check, CheckCircle, Trash2, Eye, FileText, ArrowLeft, X, Flag, ShieldAlert, MessageSquareWarning, Search, Palette, Bot } from "lucide-react";
+import { Inbox, CheckCircle, Trash2, Eye, FileText, ArrowLeft, X, Flag, ShieldAlert, MessageSquareWarning, Search, Palette, Bot } from "lucide-react";
 import Link from "next/link";
 import * as Dialog from "@radix-ui/react-dialog";
 import { DocumentGridSkeleton, InlineSpinner } from "@/components/layout/SharedLayouts";
@@ -13,13 +13,6 @@ import AiContentPanel from "@/components/subject/AiContentPanel";
 import { DocumentWithAnalytics, FlaggedDocument } from "@/app/lib/document-types";
 import { documentHref } from "@/components/layout/utils";
 import { useNotifications } from "@/app/context/NotificationsContext";
-
-/** The three artifacts AiContentPanel curates, for the per-card coverage chips. */
-const AI_KINDS = [
-  { kind: 'summary', label: 'Summary' },
-  { kind: 'flashcards', label: 'Cards' },
-  { kind: 'quiz', label: 'Quiz' },
-] as const;
 
 const INBOX_TABS = ['pending', 'approved', 'flagged', 'design'] as const;
 type InboxTab = (typeof INBOX_TABS)[number];
@@ -31,8 +24,8 @@ const TAB_HERO: Record<InboxTab, { title: string; blurb: string }> = {
     blurb: 'Audit crowdsourced materials before publishing them to the archive.',
   },
   approved: {
-    title: 'AI study content',
-    blurb: 'Add summaries, flashcards, and quizzes to published documents.',
+    title: 'Approved documents',
+    blurb: 'Review published documents, text extraction, and indexing.',
   },
   flagged: {
     title: 'Flagged content',
@@ -94,8 +87,6 @@ function AdminInboxAuditingContent() {
 
   const [pendingDocs, setPendingDocs] = useState<DocumentWithAnalytics[]>([]);
   const [approvedDocs, setApprovedDocs] = useState<DocumentWithAnalytics[]>([]);
-  /** Which AI artifacts are already live, per document id, for the coverage chips. */
-  const [publishedKinds, setPublishedKinds] = useState<Record<number, string[]>>({});
   const [approvedTotalPages, setApprovedTotalPages] = useState(1);
   const [approvedTotalCount, setApprovedTotalCount] = useState(0);
   const [flaggedDocs, setFlaggedDocs] = useState<FlaggedDocument[]>([]);
@@ -206,11 +197,6 @@ function AdminInboxAuditingContent() {
     setLoading(false);
   };
 
-  /**
-   * The approved corpus, so AI study content can be curated *after* approval.
-   * The pending tab drops a document the moment it is approved, and AiContentPanel
-   * used to be mounted only there — which left no path to the bulk of the library.
-   */
   const loadApproved = async () => {
     setLoading(true);
 
@@ -235,28 +221,6 @@ function AdminInboxAuditingContent() {
     if (count !== null) {
       setApprovedTotalPages(Math.ceil(count / pageSize));
       setApprovedTotalCount(count);
-    }
-
-    // One follow-up read for just this page's documents, so the admin can see
-    // what is already live without opening every dialog. Only *published* rows
-    // come back: the two SELECT policies hide drafts from the browser client,
-    // which is why draft state stays behind AiContentPanel's service-role read.
-    const ids = (approved || []).map((doc) => doc.id);
-    if (ids.length > 0) {
-      const { data: content } = await supabase
-        .from('document_ai_content')
-        .select('document_id, kind')
-        .in('document_id', ids)
-        .eq('status', 'published');
-
-      setPublishedKinds(
-        (content || []).reduce<Record<number, string[]>>((result, row) => {
-          result[row.document_id] = [...(result[row.document_id] || []), row.kind];
-          return result;
-        }, {})
-      );
-    } else {
-      setPublishedKinds({});
     }
 
     setLoading(false);
@@ -604,10 +568,8 @@ function AdminInboxAuditingContent() {
             );
           })}
 
-          {/* APPROVED TAB RENDER — curate AI study content after approval */}
+          {/* APPROVED TAB RENDER */}
           {activeTab === 'approved' && approvedDocs.map(doc => {
-            const live = publishedKinds[doc.id] || [];
-            const liveCount = AI_KINDS.filter(({ kind }) => live.includes(kind)).length;
             return (
               <article key={doc.id} className="flex flex-col rounded-xl border border-border bg-surface p-4">
                 <div className="flex items-start justify-between">
@@ -617,33 +579,7 @@ function AdminInboxAuditingContent() {
                   <span className="rounded-md bg-success/10 px-2 py-0.5 text-xs font-medium text-success">Approved</span>
                 </div>
                 <h3 className="mt-3 line-clamp-2 min-h-[2rem] text-base font-medium text-foreground">{doc.title}</h3>
-                <p className="mt-1.5 text-xs text-muted">{doc.subject}{doc.module_id != null && ` · Module ${doc.module_id}`}</p>
-
-                <div className="mt-3 mb-3 flex flex-wrap items-center gap-1.5">
-                  {AI_KINDS.map(({ kind, label }) => {
-                    const isPublished = live.includes(kind);
-                    return (
-                      <span
-                        key={kind}
-                        className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs ${isPublished
-                          ? 'border-success/30 bg-success/10 font-medium text-success'
-                          : 'border-dashed border-border bg-surface-hover text-subtle'
-                          }`}
-                      >
-                        {isPublished ? (
-                          <Check size={11} strokeWidth={2} aria-hidden="true" />
-                        ) : (
-                          <span className="size-1.5 rounded-full bg-subtle/50" aria-hidden="true" />
-                        )}
-                        {label}
-                        <span className="sr-only">{isPublished ? ' published' : ' missing'}</span>
-                      </span>
-                    );
-                  })}
-                  <span className="ml-auto font-mono text-xs text-subtle tabular-nums">
-                    {liveCount}/{AI_KINDS.length}
-                  </span>
-                </div>
+                <p className="mt-1.5 mb-3 text-xs text-muted">{doc.subject}{doc.module_id != null && ` · Module ${doc.module_id}`}</p>
 
                 <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-border pt-3.5">
                   <Link href={documentHref(doc)} className="motion-hover motion-active inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface-hover py-2 text-xs font-medium text-foreground hover:border-border-strong">

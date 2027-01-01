@@ -13,7 +13,6 @@ export type AuthPromptFeature =
   | "profile"
   | "comment"
   | "resourceRequest"
-  | "studySets"
   | "documentChat"
   | "documentTutor"
   | "hybridSearch"
@@ -64,10 +63,6 @@ export const AUTH_PROMPT_COPY: Record<AuthPromptFeature, AuthPromptCopy> = {
   resourceRequest: {
     title: "Request a resource",
     description: "Sign in to ask for the notes you need and upvote what other students are missing.",
-  },
-  studySets: {
-    title: "Generate flashcards and quizzes",
-    description: "Sign in to generate flashcards and a practice quiz from this document.",
   },
   documentChat: {
     title: "Ask about this document",

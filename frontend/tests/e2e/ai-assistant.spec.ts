@@ -4,7 +4,7 @@ test.use({ viewport: { width: 360, height: 740 } });
 
 test.beforeEach(async ({ page }) => {
   await page.route("https://test.supabase.invalid/**", route => route.fulfill({
-    json: route.request().url().includes("document_ai_content") ? [] : { full_name: "Test" },
+    json: { full_name: "Test" },
   }));
   await page.route("**/api/v1/ai/status", route => route.fulfill({ json: { chat: true, sarvam_tasks: ["rag_chat"] } }));
   await page.route("**/api/v1/ai/quota", route => route.fulfill({ json: { remaining: 4, limit: 5 } }));
@@ -13,29 +13,27 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole("group", { name: "Suggested questions" })).toBeVisible();
 });
 
-test("guest sees chat suggestions and can reach protected tabs by keyboard", async ({ page }) => {
+test("guest sees only Study AI suggestions", async ({ page }) => {
   await expect(page.getByText(/Sign in to use Study AI/)).toBeVisible();
-  await page.getByText("Flashcards · Quiz").press("Enter");
-  await page.getByRole("tab", { name: /Quiz/ }).click();
-  await expect(page.getByText("Sign in to use the quiz")).toBeVisible();
+  await expect(page.getByText(/Flashcards|Quiz|Summary/i)).toHaveCount(0);
   await expect(page.getByRole("textbox")).toHaveCount(0);
 });
 
-test("published summary remains in HTML and guest makes no private requests", async ({ page }) => {
+test("Study AI stays free of legacy tools after sign-in and guests make no private requests", async ({ page }) => {
   let reads = 0;
   page.on("request", request => {
     if (/\/ai\/(quota|documents\/7\/chat\/sessions)/.test(request.url())) reads++;
   });
-  const response = await page.goto("/?summary=1");
-  expect(await response?.text()).toContain("Published overview");
+  await page.reload();
   await expect(page.getByRole("group", { name: "Suggested questions" })).toBeVisible();
   expect(reads).toBe(0);
   await page.getByText("Alice").click();
   await expect(page.getByRole("textbox")).toBeVisible();
+  await expect(page.getByText(/Flashcards|Quiz|Summary/i)).toHaveCount(0);
   const suggestions = page.getByRole("group", { name: "Suggested questions" });
   await expect(suggestions.getByRole("button")).toHaveCount(2);
-  await suggestions.getByRole("button", { name: /Explain the main ideas in this document/ }).click();
-  await expect(page.getByLabel("Question", { exact: true })).toHaveValue("Explain the main ideas in this document");
+  await suggestions.getByRole("button").first().click();
+  await expect(page.getByLabel("Question", { exact: true })).toHaveValue("What are the key points in this document, and which pages cover them?");
   await expect(page.getByRole("button", { name: "Choose mode" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "New chat" })).toHaveCount(0);
   await page.getByRole("button", { name: "Data retention and privacy details" }).click();

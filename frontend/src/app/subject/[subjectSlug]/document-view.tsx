@@ -19,7 +19,7 @@ import DocumentReaderWorkspace from "@/components/subject/DocumentReaderWorkspac
  */
 
 const DOCUMENT_SELECT =
-  "*, document_analytics(upvotes, view_count, download_count), document_ai_content(kind, payload, version, status)";
+  "*, document_analytics(upvotes, view_count, download_count)";
 
 /** The module a URL segment addresses, or null when the URL carries no module. */
 const moduleNumberOf = (moduleSlug: string | null) => {
@@ -152,28 +152,9 @@ export default async function DocumentView({
     redirect(canonicalPath);
   }
 
-  const summaryContent = documentMeta.document_ai_content?.find(
-    (content) => content.kind === "summary" && content.status === "published",
-  );
-  const summaryPayload =
-    summaryContent?.payload && typeof summaryContent.payload === "object" && !Array.isArray(summaryContent.payload)
-      ? summaryContent.payload as { summary?: unknown; key_points?: unknown }
-      : null;
-  const summaryText = typeof summaryPayload?.summary === "string" ? summaryPayload.summary : "";
-  const keyPoints = Array.isArray(summaryPayload?.key_points)
-    ? summaryPayload.key_points.filter((point): point is string => typeof point === "string")
-    : [];
-  // Handed to AiStudyTools rather than rendered here, so the text still arrives
-  // in the server-rendered HTML (and stays indexable) while the student reveals
-  // it with the Generate button.
-  const summary =
-    summaryContent && (summaryText || keyPoints.length > 0)
-      ? { text: summaryText, keyPoints }
-      : null;
-
   return (
     <div className="mx-auto max-w-[90rem] space-y-3 pb-14 lg:pb-0">
-      <DocumentReaderWorkspace key={documentMeta.id} documentMeta={documentMeta} summary={summary} />
+      <DocumentReaderWorkspace key={documentMeta.id} documentMeta={documentMeta} />
     </div>
   );
 }

@@ -11,7 +11,7 @@ const browser = await chromium.launch({
 });
 
 try {
-  const page = await browser.newPage();
+  const page = await browser.newPage({ hasTouch: true });
   const errors = [];
   page.on("pageerror", (error) => errors.push(error.message));
   const button = (name) => page.getByRole("button", { name, exact: true });
@@ -36,6 +36,28 @@ try {
     await page.evaluate(() => document.fonts.ready);
     await checkFit();
     const initialUrl = page.url();
+    const breadcrumb = page.getByRole("navigation", { name: "breadcrumb" });
+    if (width < 768) {
+      const parent = new URL(".", initialUrl).pathname.replace(/\/$/, "");
+      await expect(breadcrumb.getByRole("link")).toHaveAttribute("href", parent);
+      await expect.poll(() => overflow(breadcrumb)).toBe(0);
+      const jump = toolbar.getByLabel("Jump to page");
+      const next = button("Next Page");
+      const pageCount = Number((await toolbar.locator("form span").innerText()).replace("/", "").trim());
+      if (pageCount > 1) {
+        await jump.fill(String(pageCount - 1));
+        await jump.blur();
+        await next.tap();
+        await expect(jump).toHaveValue(String(pageCount));
+        await expect(next).toBeDisabled();
+        await button("Previous Page").tap();
+        await expect(jump).toHaveValue(String(pageCount - 1));
+        await expect(next).toBeEnabled();
+      }
+    } else {
+      await expect(breadcrumb.getByRole("link", { name: "Subjects" })).toBeVisible();
+      await expect(breadcrumb.locator('[aria-current="page"]')).toBeVisible();
+    }
     if (width < 1024) {
       const actions = page.getByRole("toolbar", { name: "Document study actions" });
       const trigger = actions.getByRole("button", { name: "Study AI" });

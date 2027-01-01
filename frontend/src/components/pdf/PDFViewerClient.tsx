@@ -147,17 +147,13 @@ export default function PDFViewerClient({
   });
 
   const virtualItems = rowVirtualizer.getVirtualItems();
+  // A short last page still needs enough scroll space to reach the top.
+  // Otherwise scrollToIndex stops on the preceding page and Previous stays disabled.
+  const lastPageMinHeight = Math.max(0, (rowVirtualizer.scrollRect?.height ?? 0) - 32); // p-4 above and below
 
-  // The page sitting at the top of the viewport.
-  //
-  // This used to read `virtualItems[0].index`, but getVirtualItems() includes
-  // the `overscan` rows rendered *above* the visible range — so on any page past
-  // the second, currentPage read up to 2 pages behind where the user actually
-  // was. Next then scrolled to a page already behind them (looking like it went
-  // backwards) and Prev appeared to do nothing. Resolving the offset directly
-  // asks the virtualizer which row is genuinely at the scroll position.
+  // Resolve the top row by offset, allowing one pixel for fractional scroll rounding.
   const currentPage = numPages > 0
-    ? Math.min((rowVirtualizer.getVirtualItemForOffset(rowVirtualizer.scrollOffset ?? 0)?.index ?? 0) + 1, numPages)
+    ? Math.min((rowVirtualizer.getVirtualItemForOffset((rowVirtualizer.scrollOffset ?? 0) + 1)?.index ?? 0) + 1, numPages)
     : 1;
 
   useEffect(() => {
@@ -1219,6 +1215,7 @@ export default function PDFViewerClient({
                           top: 0,
                           left: 0,
                           width: '100%',
+                          minHeight: virtualRow.index === numPages - 1 ? lastPageMinHeight : undefined,
                           transform: `translateY(${virtualRow.start}px)`,
                           display: 'flex',
                           justifyContent: 'center',

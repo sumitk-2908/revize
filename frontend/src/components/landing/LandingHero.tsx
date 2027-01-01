@@ -40,7 +40,7 @@ export function LandingHero() {
             {...reveal(0.1)}
             className="mt-5 max-w-[44ch] text-lg leading-[1.55] text-muted sm:text-[16px]"
           >
-            Organized by subject and module, reviewed by students before publishing, and ready to read with built-in search, flashcards, and quizzes.
+            Organized by subject and module, reviewed by students before publishing, and ready to read with built-in search and Study AI.
           </motion.p>
 
           <motion.div {...reveal(0.15)} className="mt-7 flex flex-wrap items-center gap-3">
@@ -123,8 +123,8 @@ export function LandingHero() {
           <p className="mt-0.5 text-sm text-subtle">Search text inside PDFs</p>
         </div>
         <div>
-          <p className="text-sm font-medium text-foreground">Study tools</p>
-          <p className="mt-0.5 text-sm text-subtle">Summaries, flashcards, and quizzes</p>
+          <p className="text-sm font-medium text-foreground">Study AI</p>
+          <p className="mt-0.5 text-sm text-subtle">Ask questions about your document</p>
         </div>
       </motion.div>
     </section>
