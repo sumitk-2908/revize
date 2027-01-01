@@ -111,13 +111,17 @@ BEGIN
     ASSERT NOT EXISTS (SELECT 1 FROM public.hybrid_search_documents('cantor', p_category => 'pyq')),
         'category filter leaked results';
 
-    SELECT n.nspname INTO vector_schema
-    FROM pg_catalog.pg_attribute a
-    JOIN pg_catalog.pg_type t ON t.oid = a.atttypid AND t.typname = 'vector'
-    JOIN pg_catalog.pg_namespace n ON n.oid = t.typnamespace
-    WHERE a.attrelid = 'public.document_chunks'::regclass AND a.attname = 'embedding' AND NOT a.attisdropped;
+    -- Fresh installs add the embedding column after these two RPCs are defined.
+    -- Only databases with embeddings at AI storage migration time accept vectors here.
+    IF to_regprocedure('public.match_document_chunks(integer,text,integer,integer)') IS NOT NULL THEN
+        ASSERT to_regprocedure('public.hybrid_search_documents(text,text,text,integer,integer)') IS NOT NULL,
+            'expected both legacy search functions to use lexical signatures';
+    ELSE
+        SELECT n.nspname INTO STRICT vector_schema
+        FROM pg_catalog.pg_extension e
+        JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace
+        WHERE e.extname = 'vector';
 
-    IF vector_schema IS NOT NULL THEN
         EXECUTE format(
             'UPDATE public.document_chunks SET embedding = %L::%I.vector WHERE document_id IN (-2601, -2602, -2603)',
             embedding_text, vector_schema
