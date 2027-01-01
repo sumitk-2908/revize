@@ -174,6 +174,22 @@ test("stops pending requests, clears another account's input, and handles insuff
   expect(requests).toBe(3);
 });
 
+test.describe("mobile Study AI drawer", () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  test("tapping plus opens the mode menu and allows selection", async ({ page }) => {
+    await page.goto("/?drawer=1");
+    await page.getByRole("button", { name: "Alice" }).tap();
+    await page.getByRole("button", { name: "Open drawer" }).tap();
+    const picker = page.getByRole("button", { name: "Choose mode" });
+    await picker.tap();
+    await expect(page.getByRole("menuitem", { name: "Explain" })).toBeVisible();
+    await page.getByRole("menuitem", { name: "Practice" }).tap();
+    await expect(page.getByLabel("Topic", { exact: true })).toBeVisible();
+    await expect(picker).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
 test("mode picker and suggested questions share the composer and conversation", async ({ page }) => {
   let explanations = 0;
   await page.route("**/api/v1/ai/status", route => route.fulfill({

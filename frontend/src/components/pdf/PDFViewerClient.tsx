@@ -117,6 +117,7 @@ export default function PDFViewerClient({
   // padding. Subtract padding plus a small margin so fit-to-width (scale === 1)
   // never triggers a horizontal scrollbar inside the PDF viewport.
   const basePageWidth = Math.max(0, Math.floor((containerWidth - 32) * 0.98));
+  const estimatedPageHeight = Math.ceil(basePageWidth * scale * 1.414);
   const renderedPageWidth = Math.max(0, Math.floor(basePageWidth * scale));
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isHudVisible, setIsHudVisible] = useState(true);
@@ -142,7 +143,7 @@ export default function PDFViewerClient({
     // First guess only — each page reports its real height through
     // measureElement once rendered. `scale` belongs here because react-pdf
     // renders a page at width * scale, so zooming changes every row's height.
-    estimateSize: () => Math.ceil(basePageWidth * scale * 1.414) + 16, // A4 aspect ratio + margin
+    estimateSize: () => estimatedPageHeight + 16, // A4 aspect ratio + margin
     overscan: 2,
   });
 
@@ -751,7 +752,7 @@ export default function PDFViewerClient({
         setFlagDescription('');
       }
     } catch (error) {
-      showToast("Submission Failed", "Something went wrong. Please try again.", "error");
+      showToast("Submission Failed", "We couldn’t send your document report. Please try again.", "error");
     } finally {
       setIsSubmittingQuality(false);
     }
@@ -1067,8 +1068,8 @@ export default function PDFViewerClient({
                     <input aria-label="Jump to page" inputMode="numeric" value={pageJump}
                       onChange={event => setPageJump(event.target.value.replace(/[^0-9]/g, ''))}
                       onBlur={commitPageJump}
-                      className="h-8 w-8 rounded-lg bg-white/10 text-center font-medium outline-none focus:bg-white/20 sm:w-10" />
-                    <span className="whitespace-nowrap text-zinc-300">/ {numPages || '—'}</span>
+                      className="h-8 w-8 rounded-lg bg-white/10 text-center font-medium tabular-nums outline-none focus:bg-white/20 focus-visible:ring-white focus-visible:ring-offset-zinc-900 sm:w-10" />
+                    <span className="whitespace-nowrap tabular-nums text-zinc-300">/ {numPages || '—'}</span>
                   </form>
                   <ToolTip label="Next page">
                     <button aria-label="Next Page" onClick={() => changePage(1)} disabled={currentPage >= numPages} className={HUD_BUTTON}>
@@ -1149,7 +1150,7 @@ export default function PDFViewerClient({
                 <div className="absolute bottom-full left-1/2 mb-2 flex w-[min(22rem,calc(100vw-1rem))] -translate-x-1/2 items-center gap-1 rounded-xl border border-white/10 bg-zinc-900 p-1 shadow-xl">
                   <input ref={searchInputRef} autoFocus aria-label="Search document text" value={pdfSearch.query}
                     onChange={event => pdfSearch.setQuery(event.target.value)} placeholder="Find in document"
-                    className="h-9 min-w-0 flex-1 rounded-lg bg-white/10 px-2 text-sm text-white outline-none placeholder:text-zinc-400" />
+                    className="h-9 min-w-0 flex-1 rounded-lg bg-white/10 px-2 text-sm text-white outline-none placeholder:text-zinc-300 focus-visible:ring-white focus-visible:ring-offset-zinc-900" />
                   <span aria-live="polite" className="text-xs tabular-nums text-zinc-300">
                     {pdfSearch.isSearching ? '…' : pdfSearch.query ? `${pdfSearch.matches.length ? pdfSearch.activeIndex + 1 : 0}/${pdfSearch.matches.length}` : ''}
                   </span>
@@ -1230,7 +1231,11 @@ export default function PDFViewerClient({
                             renderTextLayer={true}
                             customTextRenderer={({ pageNumber, itemIndex, str }) => pdfSearch.getTextRenderer(pageNumber, itemIndex, str)}
                             renderAnnotationLayer={true}
-                            loading={<SkeletonBlock className="h-[500px] w-full rounded-none" />}
+                            loading={
+                              <div style={{ width: renderedPageWidth, height: estimatedPageHeight }}>
+                                <SkeletonBlock className="h-full w-full rounded-none" />
+                              </div>
+                            }
                           />
                         </div>
                       </div>

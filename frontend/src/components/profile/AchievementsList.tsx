@@ -19,17 +19,15 @@ const ALL_BADGES: {
   title: string;
   description: string;
   icon: LucideIcon;
-  color: string;
-  bg: string;
 }[] = [
-  { id: "explorer", title: "Explorer", description: "Opened 3 documents", icon: Compass, color: "text-sky-500", bg: "bg-sky-500/10" },
-  { id: "curator", title: "Curator", description: "Bookmarked 3 resources", icon: Bookmark, color: "text-rose-500", bg: "bg-rose-500/10" },
-  { id: "streak_3", title: "3 Day Streak", description: "Studied 3 days in a row", icon: Flame, color: "text-orange-500", bg: "bg-orange-500/10" },
-  { id: "pioneer", title: "Pioneer", description: "Uploaded your first resource", icon: UploadCloud, color: "text-blue-500", bg: "bg-blue-500/10" },
-  { id: "scholar", title: "Scholar", description: "Opened 15 different documents", icon: Medal, color: "text-purple-500", bg: "bg-purple-500/10" },
-  { id: "contributor", title: "Top Contributor", description: "Got 3 uploads approved", icon: Star, color: "text-amber-500", bg: "bg-amber-500/10" },
-  { id: "downloads_10", aliases: ["downloads_100"], title: "Impact Maker", description: "Reached 10 downloads on your uploads", icon: Download, color: "text-emerald-500", bg: "bg-emerald-500/10" },
-  { id: "streak_7", title: "7 Day Streak", description: "Studied 7 days in a row", icon: Trophy, color: "text-yellow-500", bg: "bg-yellow-500/10" },
+  { id: "explorer", title: "Explorer", description: "Opened 3 documents", icon: Compass },
+  { id: "curator", title: "Curator", description: "Bookmarked 3 resources", icon: Bookmark },
+  { id: "streak_3", title: "3 Day Streak", description: "Studied 3 days in a row", icon: Flame },
+  { id: "pioneer", title: "Pioneer", description: "Uploaded your first resource", icon: UploadCloud },
+  { id: "scholar", title: "Scholar", description: "Opened 15 different documents", icon: Medal },
+  { id: "contributor", title: "Top Contributor", description: "Got 3 uploads approved", icon: Star },
+  { id: "downloads_10", aliases: ["downloads_100"], title: "Impact Maker", description: "Reached 10 downloads on your uploads", icon: Download },
+  { id: "streak_7", title: "7 Day Streak", description: "Studied 7 days in a row", icon: Trophy },
 ];
 
 export default function AchievementsList({ achievements }: { achievements: { badge_type: string; earned_at?: string | null }[] }) {
@@ -61,20 +59,20 @@ export default function AchievementsList({ achievements }: { achievements: { bad
           return (
             <div
               key={badge.id}
-              className={`flex flex-col items-center gap-2 rounded-2xl border p-3 text-center transition-all sm:flex-row sm:items-start sm:gap-4 sm:p-4 sm:text-left ${
+              className={`flex flex-col items-center gap-2 rounded-2xl border p-3 text-center transition-colors sm:flex-row sm:items-start sm:gap-4 sm:p-4 sm:text-left ${
                 isEarned
                   ? "border-border bg-surface shadow-sm"
-                  : "border-dashed border-border bg-surface-hover opacity-75 grayscale"
+                  : "border-dashed border-border bg-surface-hover grayscale"
               }`}
             >
               <div
                 className={`flex size-10 shrink-0 items-center justify-center rounded-xl sm:size-12 ${
-                  isEarned ? badge.bg : "bg-background"
+                  isEarned ? "bg-ribbon/10" : "bg-background"
                 }`}
               >
                 <Icon
                   className={`size-5 sm:size-6 ${
-                    isEarned ? badge.color : "text-gray-400"
+                    isEarned ? "text-ribbon-text" : "text-subtle"
                   }`}
                 />
               </div>
@@ -89,7 +87,7 @@ export default function AchievementsList({ achievements }: { achievements: { bad
                 </p>
 
                 {isEarned && (
-                  <div className="mt-2 inline-block rounded border border-emerald-200 bg-emerald-50 px-1.5 py-0.5 text-xs font-bold tracking-wider text-emerald-600 uppercase sm:px-2">
+                  <div className="mt-2 inline-block rounded border border-success/25 bg-surface px-1.5 py-0.5 text-xs font-bold tracking-wider text-success uppercase sm:px-2">
                     {earnedOn
                       ? new Date(earnedOn).toLocaleDateString(undefined, { month: "short", day: "numeric" })
                       : "Unlocked"}

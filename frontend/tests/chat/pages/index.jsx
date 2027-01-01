@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, useAuth } from "@/app/context/AuthContext";
 import { SidebarProvider } from "@/app/context/SidebarContext";
@@ -29,6 +30,7 @@ export function getServerSideProps({ query }) {
   return {
     props: {
       documentTitle: query.title || null,
+      drawer: query.drawer === "1",
       search: query.search === "1",
       triage: query.triage === "1",
     },
@@ -56,8 +58,9 @@ function SearchFixture() {
   );
 }
 
-export default function Fixture({ documentTitle, search, triage }) {
+export default function Fixture({ documentTitle, search, triage, drawer }) {
   const [client] = useState(() => new QueryClient());
+  const studyTools = <AiStudyTools documentId={7} documentTitle={documentTitle} />;
   return (
     <QueryClientProvider client={client}>
       <AuthProvider>
@@ -69,7 +72,17 @@ export default function Fixture({ documentTitle, search, triage }) {
             <button onClick={() => changeAccount("admin-aal2")}>Verify admin MFA</button>
             <AiContentPanel documentId={7} title="Statistics notes" />
           </>
-        ) : search ? <SearchFixture /> : <AiStudyTools documentId={7} documentTitle={documentTitle} />}
+        ) : search ? <SearchFixture /> : drawer ? (
+          <Dialog.Root>
+            <Dialog.Trigger>Open drawer</Dialog.Trigger>
+            <Dialog.Portal>
+              <Dialog.Content aria-describedby={undefined}>
+                <Dialog.Title>Study AI</Dialog.Title>
+                {studyTools}
+              </Dialog.Content>
+            </Dialog.Portal>
+          </Dialog.Root>
+        ) : studyTools}
       </AuthProvider>
     </QueryClientProvider>
   );

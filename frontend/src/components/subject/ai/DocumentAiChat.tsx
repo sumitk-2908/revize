@@ -61,8 +61,8 @@ const modes = {
 };
 const tones = {
     ask: "border-border bg-surface-hover text-muted",
-    explain: "border-amber-500/25 bg-amber-500/10 text-amber-800 dark:text-amber-300",
-    practice: "border-emerald-500/25 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300",
+    explain: "border-warning/25 bg-surface text-warning",
+    practice: "border-success/25 bg-surface text-success",
 };
 type Props = {
     documentId: number;
@@ -73,9 +73,9 @@ type Props = {
 };
 type Turn = { id: string; after: string | undefined; input: string; reply: TutorReply };
 const BUTTON =
-    "motion-hover motion-active inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-foreground outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50";
+    "motion-hover motion-active inline-flex h-8 shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-lg border border-border bg-surface px-2.5 text-xs font-medium text-foreground outline-none hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:bg-accent disabled:text-muted";
 const PRIMARY_BUTTON =
-    "motion-hover motion-active inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:opacity-50";
+    "motion-hover motion-active inline-flex h-8 shrink-0 whitespace-nowrap items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-xs font-medium text-primary-foreground outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-1 focus-visible:ring-offset-surface disabled:pointer-events-none disabled:bg-accent disabled:text-muted";
 
 type RequestSlot = "sessions" | "messages" | "quota" | "stream" | "delete";
 type Sessions = Awaited<ReturnType<typeof listChatSessions>>;
@@ -164,11 +164,11 @@ function Answer({ message }: { message: ChatMessage }) {
                                     id={`${anchor}-source-${source.n}`}
                                     className="rounded-md border border-border px-2 py-1"
                                 >
-                                    <summary className="cursor-pointer font-medium">
+                                    <summary className="cursor-pointer font-medium tabular-nums">
                                         Source {source.n}
                                         {source.page === null ? "" : ` · Page ${source.page}`}
                                     </summary>
-                                    <blockquote className="mt-2 break-words whitespace-pre-wrap text-muted">
+                                    <blockquote className="mt-2 border-s-2 border-border-strong ps-3 wrap-anywhere whitespace-pre-wrap text-muted">
                                         {source.excerpt}
                                     </blockquote>
                                 </details>
@@ -195,6 +195,7 @@ function ChatWorkspace({
     const [options, setOptions] = useState<TutorOptions>(defaults);
     const [turns, setTurns] = useState<Turn[]>([]);
     const [menuOpen, setMenuOpen] = useState(false);
+    const [menuContainer, setMenuContainer] = useState<HTMLDivElement | null>(null);
     const [expired, setExpired] = useState(false);
     const thread = useRef<HTMLDivElement>(null);
     const followStream = useRef(true);
@@ -557,7 +558,7 @@ function ChatWorkspace({
     });
 
     return (
-        <div className="flex h-full min-w-0 flex-col text-foreground">
+        <div ref={setMenuContainer} className="flex h-full min-w-0 flex-col text-foreground">
             <StudyAiHeader>
                 {quota && (
                     <Tooltip.Provider>
@@ -784,7 +785,8 @@ function ChatWorkspace({
                                         {menuOpen ? <X size={18} /> : <Plus size={18} />}
                                     </button>
                                 </DropdownMenu.Trigger>
-                                <DropdownMenu.Portal>
+                                {/* Keep menu focus inside the mobile Study AI dialog. */}
+                                <DropdownMenu.Portal container={menuContainer}>
                                     <DropdownMenu.Content side="top" align="start" sideOffset={18} collisionPadding={8}
                                         className="z-[100] max-h-36 w-60 overflow-y-auto rounded-2xl border border-border bg-surface p-2 text-foreground shadow-xl">
                                         {(["explain", "practice"] as const).map((key) => {
@@ -832,7 +834,7 @@ function ChatWorkspace({
                                 key="send"
                                 type="submit"
                                 aria-label="Send"
-                                className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background disabled:opacity-30"
+                                className="inline-flex size-9 shrink-0 items-center justify-center rounded-full bg-foreground text-background disabled:bg-accent disabled:text-muted"
                                 disabled={!canSend}
                             >
                                 <ArrowUp size={17} />

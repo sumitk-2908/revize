@@ -16,6 +16,7 @@ export async function generateMetadata({ params }: { params: Promise<{ subjectSl
     title: displayTitle,
     description: description,
     openGraph: {
+      images: ["/icon-512x512.png"],
       title: displayTitle,
       description: description,
       url: `/subject/${subjectSlug}`,

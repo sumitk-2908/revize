@@ -23,18 +23,18 @@ export default function UploadProgressBar({
 
   return (
     <div aria-live="polite" className="mt-4 overflow-hidden rounded-xl border border-border bg-background p-4">
-      <div className="mb-3 flex items-center justify-between">
-        <div className="flex items-center gap-3">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-3">
           {/* Dynamic Icon based on state */}
           <div
-            className={`flex size-10 items-center justify-center rounded-xl text-white transition-colors
+            className={`flex size-10 shrink-0 items-center justify-center rounded-xl text-primary-foreground transition-colors
             ${state === "uploading"
-                ? "bg-blue-500"
+                ? "bg-primary"
                 : state === "processing"
-                  ? "bg-amber-500"
+                  ? "bg-warning"
                   : state === "success"
-                    ? "bg-emerald-500"
-                    : "bg-red-500"
+                    ? "bg-success"
+                    : "bg-destructive"
               }`}
           >
             {state === "uploading" && (
@@ -47,7 +47,7 @@ export default function UploadProgressBar({
             {state === "error" && <AlertCircle size={20} />}
           </div>
 
-          <div>
+          <div className="min-w-0 wrap-anywhere">
             <h4 className="text-sm font-medium text-foreground">
               {state === "uploading" && "Uploading document"}
               {state === "processing" &&
@@ -58,7 +58,7 @@ export default function UploadProgressBar({
 
             <p className="text-xs text-muted">
               {state === "error"
-                ? errorMessage
+                ? errorMessage || "We couldn’t upload this file. Check your connection and try again."
                 : fileName || "Large files may take a moment to process."}
             </p>
             {state === "error" && existingDocumentHref && (
@@ -74,25 +74,25 @@ export default function UploadProgressBar({
 
         {/* Progress Percentage */}
         {(state === "uploading" || state === "processing") && (
-          <span className="font-mono text-sm font-medium text-foreground tabular-nums">
+          <span className="shrink-0 font-mono text-sm font-medium text-foreground tabular-nums">
             {progress}%
           </span>
         )}
       </div>
 
       {/* Progress Bar Track */}
-      <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200">
+      <div className="h-2 w-full overflow-hidden rounded-full bg-accent">
         <div
-          className={`h-full rounded-full transition-[width,background-color] duration-200 ease-out
+          className={`h-full rounded-full origin-left transition-transform duration-200 ease-out
             ${state === "error"
-              ? "bg-red-500"
+              ? "bg-destructive"
               : state === "success"
-                ? "bg-emerald-500"
+                ? "bg-success"
                 : state === "processing"
-                  ? "bg-amber-500"
-                  : "bg-blue-500"
+                  ? "bg-warning"
+                  : "bg-primary"
             }`}
-          style={{ width: `${progress}%` }}
+          style={{ transform: `scaleX(${Math.min(100, Math.max(0, progress)) / 100})` }}
         />
       </div>
     </div>

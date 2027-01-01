@@ -228,8 +228,9 @@ export function FeaturesCarousel({ trendingDocs = [] }: { trendingDocs?: any[] }
                     </h3>
                     {isActive && (
                       <motion.p
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        transition={{ duration: 0.15, ease: 'easeOut' }}
                         className="text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed"
                       >
                         {feature.description}
@@ -269,7 +270,7 @@ export function FeaturesCarousel({ trendingDocs = [] }: { trendingDocs?: any[] }
           <button
             key={index}
             onClick={() => scrollTo(index)}
-            className={`h-1.5 rounded-full transition-[width,background-color] duration-200 ${index === selectedIndex
+            className={`h-1.5 rounded-full transition-colors duration-200 ease-out ${index === selectedIndex
                 ? "w-6 bg-primary"
                 : "w-1.5 bg-border-strong hover:bg-subtle"
               }`}

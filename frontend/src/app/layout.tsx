@@ -52,7 +52,7 @@ export const metadata: Metadata = {
     locale: "en_IN",
     images: [
       {
-        url: "/mascot/revize-icon-512.svg",
+        url: "/icon-512x512.png",
         width: 512,
         height: 512,
         alt: "Revize",
@@ -63,7 +63,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "Revize",
     description: "Course notes, previous-year papers, syllabi, and tutorial sheets for engineering students.",
-    images: ["/mascot/revize-icon-512.svg"],
+    images: ["/icon-512x512.png"],
   },
   icons: {
     icon: "/mascot/revize-logo.svg",

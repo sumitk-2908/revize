@@ -31,7 +31,7 @@ const SidebarContext = createContext<SidebarContextType | undefined>(undefined);
 export function SidebarProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [isOffline, setIsOffline] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
   const [readerCollapsed, setReaderCollapsed] = useState<boolean | null>(null);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [sidebarLoading, setSidebarLoading] = useState(true);

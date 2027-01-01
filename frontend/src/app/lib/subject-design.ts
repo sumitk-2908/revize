@@ -213,13 +213,13 @@ export const SUBJECT_THEMES: SubjectTheme[] = [
   {
     key: "slate",
     label: "Slate",
-    icon: "text-slate-600 dark:text-slate-300",
-    iconBg: "bg-slate-500/10",
-    fill: "bg-slate-600",
+    icon: "text-muted",
+    iconBg: "bg-accent",
+    fill: "bg-zinc-600",
     onFill: "text-white",
-    border: "border-slate-500",
-    gradient: "from-slate-500 to-zinc-700",
-    pill: "bg-slate-500/10 text-slate-700 dark:text-slate-300",
+    border: "border-zinc-500",
+    gradient: "from-zinc-500 to-zinc-700",
+    pill: "bg-accent text-foreground",
   },
 ];
 

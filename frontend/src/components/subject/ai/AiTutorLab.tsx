@@ -92,11 +92,11 @@ function Evidence({ result }: { result: TutorEvidence }) {
                             <p className="font-semibold">{label}</p>
                             {sources.map(({ n, page, excerpt }) => (
                                 <details key={n} className="rounded-lg border border-border px-3 py-2">
-                                    <summary>
+                                    <summary className="tabular-nums">
                                         Source {n}
                                         {page !== null && ` · Page ${page}`}
                                     </summary>
-                                    <blockquote className="mt-2 whitespace-pre-wrap text-muted">{excerpt}</blockquote>
+                                    <blockquote className="mt-2 border-s-2 border-border-strong ps-3 wrap-anywhere whitespace-pre-wrap text-muted">{excerpt}</blockquote>
                                 </details>
                             ))}
                         </div>

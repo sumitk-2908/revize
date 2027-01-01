@@ -227,7 +227,9 @@ export const uploadWithProgress = (
         resolve(JSON.parse(xhr.responseText));
       } else {
         onStateChange("error");
-        let errorMsg = "Upload failed on the server.";
+        let errorMsg = xhr.status === 413
+          ? "This file is too large. Choose a smaller file and try again."
+          : "The server couldn’t accept your upload. Try again in a few minutes.";
         let duplicateError: DuplicateUploadError | null = null;
         try {
           const response = JSON.parse(xhr.responseText);

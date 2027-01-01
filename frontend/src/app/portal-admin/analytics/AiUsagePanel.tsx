@@ -57,8 +57,8 @@ const monthYear = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
-const cardClass = "rounded-2xl border border-border bg-surface p-4 sm:p-5";
-const tableClass = "w-full text-left text-sm [&_th]:font-semibold [&_td]:py-2 [&_th]:pb-2 [&_td:not(:last-child)]:pr-4 [&_th:not(:last-child)]:pr-4";
+const cardClass = "min-w-0 rounded-2xl border border-border bg-surface p-4 sm:p-5";
+const tableClass = "w-full tabular-nums text-left text-sm [&_th]:font-semibold [&_td]:py-2 [&_th]:pb-2 [&_td:not(:last-child)]:pr-4 [&_th:not(:last-child)]:pr-4";
 const rowClass = "border-t border-border";
 
 function formatLatency(ms: number | null) {
@@ -76,7 +76,7 @@ function UsageMetrics({ summary }: { summary: UsageSummary }) {
   const metrics = [
     { label: "Tracked actions", value: number.format(totals.actions), note: `${number.format(totals.successful_actions)} succeeded` },
     { label: "Successful fallback share", value: fallbackShare, note: `${number.format(totals.successful_fallbacks)} successful actions used a fallback` },
-    { label: "Failures", value: number.format(totals.failed_actions), note: `${number.format(totals.failed_attempts)} failed attempts · ${number.format(totals.interrupted_actions)} interrupted or cancelled actions` },
+    { label: "Failures", value: number.format(totals.failed_actions), note: `${number.format(totals.failed_attempts)} failed attempts Â· ${number.format(totals.interrupted_actions)} interrupted or cancelled actions` },
     { label: "Throttled actions", value: number.format(totals.throttled_actions), note: `${number.format(totals.throttled_attempts)} throttled attempts` },
   ];
 
@@ -88,7 +88,7 @@ function UsageMetrics({ summary }: { summary: UsageSummary }) {
           {number.format(currentConsumption)} / {number.format(budget)} tokens
         </p>
         <p className="mt-1 text-sm text-muted">
-          {number.format(monthly.charged_tokens)} charged · {number.format(monthly.reserved_tokens)} reserved
+          {number.format(monthly.charged_tokens)} charged Â· {number.format(monthly.reserved_tokens)} reserved
         </p>
       </div>
 
@@ -129,21 +129,23 @@ function UsageMetrics({ summary }: { summary: UsageSummary }) {
         <div className={cardClass}>
           <h3 className="font-bold">Successful action latency</h3>
           <p className="mb-3 text-sm text-muted">Percentiles for actions with a recorded duration.</p>
-          <table className={tableClass} aria-label="Successful action latency">
-            <thead><tr><th scope="col">Measurement</th><th scope="col">p50</th><th scope="col">p95</th></tr></thead>
-            <tbody className="tabular-nums">
-              <tr className={rowClass}>
-                <th scope="row">First token</th>
-                <td>{formatLatency(totals.first_token_p50_ms)}</td>
-                <td>{formatLatency(totals.first_token_p95_ms)}</td>
-              </tr>
-              <tr className={rowClass}>
-                <th scope="row">End to end</th>
-                <td>{formatLatency(totals.latency_p50_ms)}</td>
-                <td>{formatLatency(totals.latency_p95_ms)}</td>
-              </tr>
-            </tbody>
-          </table>
+          <div className="overflow-x-auto" tabIndex={0} aria-label="Successful action latency, scrollable">
+            <table className={tableClass} aria-label="Successful action latency">
+              <thead><tr><th scope="col">Measurement</th><th scope="col">p50</th><th scope="col">p95</th></tr></thead>
+              <tbody className="tabular-nums">
+                <tr className={rowClass}>
+                  <th scope="row">First token</th>
+                  <td>{formatLatency(totals.first_token_p50_ms)}</td>
+                  <td>{formatLatency(totals.first_token_p95_ms)}</td>
+                </tr>
+                <tr className={rowClass}>
+                  <th scope="row">End to end</th>
+                  <td>{formatLatency(totals.latency_p50_ms)}</td>
+                  <td>{formatLatency(totals.latency_p95_ms)}</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
@@ -152,7 +154,7 @@ function UsageMetrics({ summary }: { summary: UsageSummary }) {
         {summary.by_provider.length === 0 ? (
           <p className="text-sm text-muted">No provider attempts in this window.</p>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="overflow-x-auto" tabIndex={0} aria-label="Provider attempts by model, scrollable">
             <table className={tableClass} aria-label="Provider attempts by model">
               <thead>
                 <tr>
@@ -213,17 +215,19 @@ function UsageMetrics({ summary }: { summary: UsageSummary }) {
         {summary.recent_errors.length === 0 ? (
           <p className="text-sm text-muted">No provider errors in this window.</p>
         ) : (
-          <table className={tableClass} aria-label="Recent provider errors">
-            <thead><tr><th scope="col">Code</th><th scope="col">Request ID</th></tr></thead>
-            <tbody>
-              {summary.recent_errors.map(({ request_id, code }, index) => (
-                <tr key={`${request_id}:${code}:${index}`} className={rowClass}>
-                  <td className="font-mono break-all">{code}</td>
-                  <td className="font-mono break-all">{request_id ?? "Unavailable"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <div className="overflow-x-auto" tabIndex={0} aria-label="Recent provider errors, scrollable">
+            <table className={tableClass} aria-label="Recent provider errors">
+              <thead><tr><th scope="col">Code</th><th scope="col">Request ID</th></tr></thead>
+              <tbody>
+                {summary.recent_errors.map(({ request_id, code }, index) => (
+                  <tr key={`${request_id}:${code}:${index}`} className={rowClass}>
+                    <td className="font-mono break-all">{code}</td>
+                    <td className="font-mono break-all">{request_id ?? "Unavailable"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </>

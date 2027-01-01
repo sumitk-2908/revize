@@ -7,8 +7,22 @@
   /* Global Focus Visible States for Accessibility */
   a,
   button,
+  input:not([type="hidden"]),
+  textarea,
+  select,
+  summary,
   [tabindex="0"] {
-    @apply focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-offset-2;
+    @apply focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none focus-visible:ring-offset-2 focus-visible:ring-offset-background;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--subtle);
+    opacity: 1;
+  }
+
+  code, pre, kbd {
+    font-variant-numeric: slashed-zero tabular-nums;
   }
 }
 
@@ -191,70 +205,73 @@ body {
 /* MOTION SYSTEM (PREMIUM EASING)            */
 /* ========================================= */
 @layer utilities {
+  .tabular-nums {
+    @apply slashed-zero;
+  }
 
   /* Global Token for Premium Easing */
   .ease-premium {
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1) !important;
+    transition-timing-function: ease-out !important;
+    animation-timing-function: ease-out !important;
   }
 
   /* 1. Standard Hover: compositor-friendly color, border, opacity, transform */
   .motion-hover {
     transition-property: color, background-color, border-color, opacity, transform;
     transition-duration: 150ms;
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-timing-function: ease-out;
   }
 
   /* 2. Active State: subtle press detent */
   .motion-active:active:not(:disabled) {
-    transition-duration: 120ms;
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-duration: 150ms;
+    transition-timing-function: ease-out;
   }
 
   /* 3. Focus State: Inputs, forms, and selections */
   .motion-focus {
     transition-property: border-color, background-color, box-shadow;
     transition-duration: 150ms;
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-timing-function: ease-out;
   }
 
   /* 4. Dropdowns/Popovers: Snappy entrances */
   .motion-dropdown {
     animation-duration: 180ms;
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    animation-timing-function: ease-out;
   }
 
   /* 5. Modals/Dialogs: clean deceleration, zero bouncy overshoot */
   .motion-modal {
-    animation-duration: 240ms;
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    animation-duration: 200ms;
+    animation-timing-function: ease-out;
     animation-fill-mode: both;
   }
 
   .motion-modal-static {
-    animation-duration: 240ms;
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    animation-duration: 200ms;
+    animation-timing-function: ease-out;
     animation-fill-mode: both;
   }
 
   .motion-sidebar-sheet {
-    animation-duration: 260ms;
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    animation-duration: 200ms;
+    animation-timing-function: ease-out;
     animation-fill-mode: both;
   }
 
   /* 6. Layout Shifts: Sidebars, panel sliding */
   .motion-sidebar {
     transition-property: transform, opacity, background-color, border-color;
-    transition-duration: 220ms;
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-duration: 200ms;
+    transition-timing-function: ease-out;
   }
 
   /* 7. Surface Transition: cards and interactive bands */
   .premium-transition {
     transition-property: color, background-color, border-color, opacity, transform;
-    transition-duration: 240ms;
-    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-duration: 200ms;
+    transition-timing-function: ease-out;
   }
 }
 
@@ -345,7 +362,7 @@ body {
 .sidebar-scroll::-webkit-scrollbar-thumb {
   border-radius: 9999px;
   background-color: var(--border);
-  transition: background-color 150ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: background-color 150ms ease-out;
 }
 
 .sidebar-scroll:hover::-webkit-scrollbar-thumb {
@@ -559,8 +576,8 @@ body {
   /* Radix sets data-[swipe=end] when the user completes a swipe */
   [data-radix-toast-viewport] [data-state="open"] {
     animation-name: radix-enter;
-    animation-duration: 250ms;
-    animation-timing-function: cubic-bezier(0.32, 0.72, 0, 1);
+    animation-duration: 200ms;
+    animation-timing-function: ease-out;
     animation-fill-mode: both;
     --tw-enter-translate-x: 100%;
     --tw-enter-opacity: 0;
@@ -569,7 +586,7 @@ body {
   [data-radix-toast-viewport] [data-state="closed"] {
     animation-name: radix-exit;
     animation-duration: 200ms;
-    animation-timing-function: ease-in;
+    animation-timing-function: ease-out;
     animation-fill-mode: both;
     --tw-exit-translate-x: 100%;
     --tw-exit-opacity: 0;

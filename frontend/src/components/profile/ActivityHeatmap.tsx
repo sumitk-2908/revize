@@ -135,23 +135,23 @@ export default function ActivityHeatmap({ history, activity = [] }: ActivityHeat
   }, [days.length, updateScrollFades]);
 
   const getColor = (count: number) => {
-    if (count === 0) return "bg-[#ebedf0] dark:bg-[#161b22]";
-    if (count === 1) return "bg-[#9be9a8] dark:bg-[#0e4429]";
-    if (count <= 3) return "bg-[#40c463] dark:bg-[#006d32]";
-    if (count <= 5) return "bg-[#30a14e] dark:bg-[#26a641]";
-    return "bg-[#216e39] dark:bg-[#39d353]";
+    if (count === 0) return "bg-accent";
+    if (count === 1) return "bg-success/25";
+    if (count <= 3) return "bg-success/50";
+    if (count <= 5) return "bg-success/75";
+    return "bg-success";
   };
 
   return (
     <div className="mb-6 rounded-xl border border-border bg-surface p-4">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-[#24292f] dark:text-[#e6edf3]">
+        <h3 className="text-sm font-semibold text-foreground">
           {/* Added the dynamic year to the title so users know what year they are looking at */}
           Study Activity ({currentYear})
         </h3>
         {/* Stated plainly so the grid can be checked against the streak counter,
             which is what surfaced the two-days-versus-four-day-streak bug. */}
-        <p className="text-xs font-semibold text-[#656d76] tabular-nums dark:text-[#8b949e]">
+        <p className="text-xs font-semibold text-muted tabular-nums">
           {activeDays} active {activeDays === 1 ? "day" : "days"} · {totalInteractions} interactions
         </p>
       </div>
@@ -163,7 +163,7 @@ export default function ActivityHeatmap({ history, activity = [] }: ActivityHeat
           className="hide-scrollbar overflow-x-auto pb-2"
         >
           <div className="flex min-w-max gap-1">
-            <div className="mt-[15px] flex flex-col gap-[3px] pr-2 text-xs text-[#656d76] dark:text-[#8b949e]">
+            <div className="mt-[15px] flex flex-col gap-[3px] pr-2 text-xs text-muted">
               <span className="h-[10px]"></span>
               <span className="h-[10px] leading-[10px]">Mon</span>
               <span className="h-[10px]"></span>
@@ -178,7 +178,7 @@ export default function ActivityHeatmap({ history, activity = [] }: ActivityHeat
                 {monthLabels.map((m, idx) => (
                   <span
                     key={idx}
-                    className="absolute text-xs text-[#24292f] dark:text-[#e6edf3]"
+                    className="absolute text-xs text-foreground"
                     style={{ left: m.colIndex * 13 }}
                   >
                     {m.label}
@@ -198,7 +198,7 @@ export default function ActivityHeatmap({ history, activity = [] }: ActivityHeat
                   <div
                     key={idx}
                     title={`${day.count} interactions on ${day.date}`}
-                    className={`size-[10px] rounded-[2px] ${getColor(day.count)} cursor-pointer transition-all hover:ring-1 hover:ring-black/50 dark:hover:ring-white/50`}
+                    className={`size-[10px] rounded-[2px] ${getColor(day.count)} cursor-pointer transition-colors hover:ring-1 hover:ring-foreground/50`}
                   />
                 ))}
               </div>
@@ -219,13 +219,13 @@ export default function ActivityHeatmap({ history, activity = [] }: ActivityHeat
         )}
       </div>
 
-      <div className="mt-4 flex items-center justify-end gap-1 text-xs text-[#656d76] dark:text-[#8b949e]">
+      <div className="mt-4 flex items-center justify-end gap-1 text-xs text-muted">
         <span className="mr-1">Less</span>
-        <div className="size-[10px] rounded-[2px] bg-[#ebedf0] dark:bg-[#161b22]" />
-        <div className="size-[10px] rounded-[2px] bg-[#9be9a8] dark:bg-[#0e4429]" />
-        <div className="size-[10px] rounded-[2px] bg-[#40c463] dark:bg-[#006d32]" />
-        <div className="size-[10px] rounded-[2px] bg-[#30a14e] dark:bg-[#26a641]" />
-        <div className="size-[10px] rounded-[2px] bg-[#216e39] dark:bg-[#39d353]" />
+        <div className="size-[10px] rounded-[2px] bg-accent" />
+        <div className="size-[10px] rounded-[2px] bg-success/25" />
+        <div className="size-[10px] rounded-[2px] bg-success/50" />
+        <div className="size-[10px] rounded-[2px] bg-success/75" />
+        <div className="size-[10px] rounded-[2px] bg-success" />
         <span className="ml-1">More</span>
       </div>
     </div>

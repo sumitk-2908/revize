@@ -84,7 +84,7 @@ export default function FilterSortControls({ counts }: { counts: CategoryCounts 
                 type="button"
                 onClick={() => updateParams("category", category.id)}
                 aria-pressed={isActive}
-                className={`motion-hover inline-flex shrink-0 items-center gap-1 rounded-lg px-1.5 py-1.5 text-xs font-medium sm:gap-1.5 sm:px-2.5 sm:py-1 ${isActive
+                className={`motion-hover inline-flex shrink-0 whitespace-nowrap items-center gap-1 rounded-lg px-1.5 py-1.5 text-xs font-medium sm:gap-1.5 sm:px-2.5 sm:py-1 ${isActive
                     ? "bg-primary text-primary-foreground"
                     : "bg-surface-hover text-muted hover:text-foreground"
                   } ${!isActive && count === 0 ? "opacity-60" : ""}`}

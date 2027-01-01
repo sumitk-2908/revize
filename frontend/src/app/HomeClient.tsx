@@ -4,7 +4,6 @@ import { useEffect, useState, useMemo } from "react";
 import { supabase } from "@/app/lib/api/core";
 import { LandingHero } from "@/components/landing/LandingHero";
 import SubjectGrid from "@/components/SubjectGrid";
-import { AnimatePresence, motion } from "framer-motion";
 import { Subject, Branch } from "@/app/lib/api/subjects";
 
 interface HomeClientProps {
@@ -71,36 +70,9 @@ export default function HomeClient({ initialSubjects, counts, branches }: HomeCl
 
   return (
     <>
-      <AnimatePresence mode="wait">
-        {authStatus === "loading" && (
-          <motion.div
-            key="skeleton"
-            initial={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0, overflow: "hidden" }}
-            transition={{ duration: 0.3 }}
-          >
-            {/* 
-              Reserve space at the top. We show the LandingHero to prevent a blank page 
-              while loading auth state, ensuring SSR/SEO bots see the public content. 
-            */}
-            <LandingHero />
-          </motion.div>
-        )}
+      {authStatus !== "authenticated" && <LandingHero />}
 
-        {authStatus === "unauthenticated" && (
-          <motion.div
-            key="unauth"
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: "auto" }}
-            exit={{ opacity: 0, height: 0, overflow: "hidden" }}
-            transition={{ duration: 0.3 }}
-          >
-            <LandingHero />
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      <motion.section id="subjects" layout className={authStatus !== "authenticated" ? "border-t border-border pt-10" : ""}>
+      <section id="subjects" className={authStatus !== "authenticated" ? "border-t border-border pt-10" : ""}>
         <SubjectGrid
           heading={authStatus === "authenticated" ? "h1" : "h2"}
           subjects={sortedSubjects}
@@ -109,7 +81,7 @@ export default function HomeClient({ initialSubjects, counts, branches }: HomeCl
           defaultBranchId={userBranchId}
           defaultYear={userYear}
         />
-      </motion.section>
+      </section>
     </>
   );
 }
