@@ -10,6 +10,8 @@ dotenv.config({ path: path.resolve(__dirname, '.env.local') });
 export default defineConfig({
   globalSetup: require.resolve('./tests/e2e/global.setup'),
   testDir: './tests/e2e',
+  // These use a separate offline fixture, never the configured Supabase project.
+  testIgnore: /ai-assistant.*\.spec\.ts/,
   /* Run tests in files in parallel */
   fullyParallel: true,
   /* Fail the build on CI if you accidentally left test.only in the source code. */

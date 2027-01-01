@@ -20,8 +20,8 @@ export function FeaturesCarousel({ trendingDocs = [] }: { trendingDocs?: any[] }
   const features = [
     {
       id: "01",
-      title: "Upload & Share",
-      description: "Upload missing notes or share materials seamlessly to help others.",
+      title: "Upload and share",
+      description: "Add missing notes or past papers to help your classmates prepare.",
       color: "bg-blue-50 text-blue-600 dark:bg-blue-900/20 dark:text-blue-400",
       badgeColor: "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300",
       renderMockup: () => (
@@ -62,10 +62,10 @@ export function FeaturesCarousel({ trendingDocs = [] }: { trendingDocs?: any[] }
     },
     {
       id: "03",
-      title: "Smart Search",
-      description: "Find any PDF instantly with powerful search and filters across subjects, topics, and tags.",
-      color: "bg-indigo-50 text-indigo-600 dark:bg-indigo-900/20 dark:text-indigo-400",
-      badgeColor: "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/40 dark:text-indigo-300",
+      title: "Search by topic",
+      description: "Find notes, PYQs, and syllabi by subject, module, or keyword.",
+      color: "bg-zinc-100 text-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-300",
+      badgeColor: "bg-zinc-200 text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200",
       renderMockup: () => (
         <div className="flex h-full flex-col gap-3 rounded-2xl bg-white p-4 shadow-sm dark:bg-zinc-900 border border-zinc-100 dark:border-zinc-800">
           <div className="flex items-center gap-2 rounded-xl bg-zinc-50 dark:bg-zinc-800 px-3 py-2 border border-zinc-200 dark:border-zinc-700">
@@ -73,7 +73,7 @@ export function FeaturesCarousel({ trendingDocs = [] }: { trendingDocs?: any[] }
             <span className="text-sm text-zinc-600 dark:text-zinc-300">Data Structures</span>
           </div>
           <div className="flex gap-2 overflow-hidden">
-            <span className="px-3 py-1 bg-indigo-600 text-white text-xs rounded-full font-medium">All</span>
+            <span className="px-3 py-1 bg-primary text-primary-foreground text-xs rounded-md font-medium">All</span>
             <span className="px-3 py-1 bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 text-xs rounded-full font-medium whitespace-nowrap">Subject</span>
             <span className="px-3 py-1 bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300 text-xs rounded-full font-medium whitespace-nowrap">Unit</span>
           </div>
@@ -103,8 +103,8 @@ export function FeaturesCarousel({ trendingDocs = [] }: { trendingDocs?: any[] }
     },
     {
       id: "04",
-      title: "Track & Continue",
-      description: "Pick up where you left off and track your study progress seamlessly.",
+      title: "Track and continue",
+      description: "Resume reading from your last page and review recent files.",
       color: "bg-amber-50 text-amber-600 dark:bg-amber-900/20 dark:text-amber-400",
       badgeColor: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300",
       renderMockup: () => (
@@ -203,10 +203,10 @@ export function FeaturesCarousel({ trendingDocs = [] }: { trendingDocs?: any[] }
                     opacity: isActive ? 1 : 0.4,
                     y: isActive ? 0 : 20,
                   }}
-                  transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                  className={`w-full max-w-[320px] rounded-[2rem] p-6 sm:p-8 transition-colors duration-500 border ${isActive
-                      ? "bg-white dark:bg-zinc-900 border-zinc-200 dark:border-zinc-800 shadow-xl shadow-indigo-500/5 dark:shadow-indigo-500/10"
-                      : "bg-zinc-50/50 dark:bg-zinc-900/50 border-transparent shadow-none"
+                  transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+                  className={`w-full max-w-[320px] rounded-2xl p-6 sm:p-7 transition-colors duration-200 border ${isActive
+                      ? "bg-surface border-border-strong shadow-[0_8px_24px_rgba(17,17,19,0.06)] dark:shadow-none"
+                      : "bg-surface-hover/60 border-border shadow-none"
                     }`}
                   onClick={() => !isActive && scrollTo(index)}
                   style={{ cursor: isActive ? 'default' : 'pointer', height: isActive ? '420px' : '380px' }}
@@ -228,8 +228,9 @@ export function FeaturesCarousel({ trendingDocs = [] }: { trendingDocs?: any[] }
                     </h3>
                     {isActive && (
                       <motion.p
-                        initial={{ opacity: 0, height: 0 }}
-                        animate={{ opacity: 1, height: 'auto' }}
+                        initial={{ opacity: 0 }}
+                        animate={{ opacity: 1 }}
+                        transition={{ duration: 0.15, ease: 'easeOut' }}
                         className="text-sm text-zinc-500 dark:text-zinc-400 leading-relaxed"
                       >
                         {feature.description}
@@ -247,17 +248,19 @@ export function FeaturesCarousel({ trendingDocs = [] }: { trendingDocs?: any[] }
       <div className="absolute top-1/2 -translate-y-1/2 left-2 sm:left-8 z-10 hidden sm:block">
         <button
           onClick={() => emblaApi?.scrollPrev()}
-          className="p-3 rounded-full bg-white/80 dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 shadow-lg text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-zinc-800 hover:scale-105 transition-all backdrop-blur-sm"
+          aria-label="Previous slide"
+          className="motion-hover p-2.5 rounded-lg bg-surface border border-border text-muted hover:bg-surface-hover hover:text-foreground"
         >
-          <ChevronLeft size={24} />
+          <ChevronLeft size={20} strokeWidth={1.5} />
         </button>
       </div>
       <div className="absolute top-1/2 -translate-y-1/2 right-2 sm:right-8 z-10 hidden sm:block">
         <button
           onClick={() => emblaApi?.scrollNext()}
-          className="p-3 rounded-full bg-white/80 dark:bg-zinc-900/80 border border-zinc-200 dark:border-zinc-800 shadow-lg text-zinc-600 dark:text-zinc-300 hover:bg-white dark:hover:bg-zinc-800 hover:scale-105 transition-all backdrop-blur-sm"
+          aria-label="Next slide"
+          className="motion-hover p-2.5 rounded-lg bg-surface border border-border text-muted hover:bg-surface-hover hover:text-foreground"
         >
-          <ChevronRight size={24} />
+          <ChevronRight size={20} strokeWidth={1.5} />
         </button>
       </div>
 
@@ -267,9 +270,9 @@ export function FeaturesCarousel({ trendingDocs = [] }: { trendingDocs?: any[] }
           <button
             key={index}
             onClick={() => scrollTo(index)}
-            className={`h-2 rounded-full transition-all duration-300 ${index === selectedIndex
-                ? "w-8 bg-indigo-600 dark:bg-indigo-500"
-                : "w-2 bg-zinc-300 dark:bg-zinc-700 hover:bg-zinc-400 dark:hover:bg-zinc-600"
+            className={`h-1.5 rounded-full transition-colors duration-200 ease-out ${index === selectedIndex
+                ? "w-6 bg-primary"
+                : "w-1.5 bg-border-strong hover:bg-subtle"
               }`}
             aria-label={`Go to slide ${index + 1}`}
           />

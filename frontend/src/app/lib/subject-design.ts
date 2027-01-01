@@ -1,4 +1,13 @@
 import {
+  Workflow,
+  Waypoints,
+  PanelsTopLeft,
+  AudioWaveform,
+  ChartScatter,
+  Thermometer,
+  Shapes,
+  ShieldCheck,
+  Cloud,
   Atom,
   Beaker,
   Binary,
@@ -39,7 +48,6 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { CSSProperties } from "react";
-import { SUBJECT_UI_MAP } from "./subject-config";
 
 /**
  * Per-subject appearance for the subject grid.
@@ -65,165 +73,132 @@ export interface SubjectTheme {
   icon: string;
   /** Tinted surface behind the icon. */
   iconBg: string;
-  /** Saturated fill: accent bar, solid cards, badges. */
   fill: string;
-  /** Readable foreground on top of `fill` — not every hue takes white. */
-  onFill: string;
-  /** Border for the outline layout. */
   border: string;
-  /** Gradient stops, used with `bg-linear-to-br`. */
   gradient: string;
-  /** Resource-count pill. */
-  pill: string;
 }
 
-export const SUBJECT_THEMES: SubjectTheme[] = [
-  {
-    key: "indigo",
-    label: "Indigo",
-    icon: "text-indigo-600 dark:text-indigo-400",
-    iconBg: "bg-indigo-500/10",
-    fill: "bg-indigo-500",
-    onFill: "text-white",
-    border: "border-indigo-500",
-    gradient: "from-indigo-500 to-violet-600",
-    pill: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300",
-  },
-  {
-    key: "violet",
-    label: "Violet",
-    icon: "text-violet-600 dark:text-violet-400",
-    iconBg: "bg-violet-500/10",
-    fill: "bg-violet-500",
-    onFill: "text-white",
-    border: "border-violet-500",
-    gradient: "from-violet-500 to-fuchsia-600",
-    pill: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
-  },
-  {
-    key: "fuchsia",
-    label: "Fuchsia",
-    icon: "text-fuchsia-600 dark:text-fuchsia-400",
-    iconBg: "bg-fuchsia-500/10",
-    fill: "bg-fuchsia-500",
-    onFill: "text-white",
-    border: "border-fuchsia-500",
-    gradient: "from-fuchsia-500 to-pink-600",
-    pill: "bg-fuchsia-500/10 text-fuchsia-700 dark:text-fuchsia-300",
-  },
-  {
-    key: "rose",
-    label: "Rose",
-    icon: "text-rose-600 dark:text-rose-400",
-    iconBg: "bg-rose-500/10",
-    fill: "bg-rose-500",
-    onFill: "text-white",
-    border: "border-rose-500",
-    gradient: "from-rose-500 to-red-600",
-    pill: "bg-rose-500/10 text-rose-700 dark:text-rose-300",
-  },
-  {
-    key: "red",
-    label: "Red",
-    icon: "text-red-600 dark:text-red-400",
-    iconBg: "bg-red-500/10",
-    fill: "bg-red-500",
-    onFill: "text-white",
-    border: "border-red-500",
-    gradient: "from-red-500 to-orange-600",
-    pill: "bg-red-500/10 text-red-700 dark:text-red-300",
-  },
-  {
-    key: "orange",
-    label: "Orange",
-    icon: "text-orange-600 dark:text-orange-400",
-    iconBg: "bg-orange-500/10",
-    fill: "bg-orange-500",
-    onFill: "text-white",
-    border: "border-orange-500",
-    gradient: "from-orange-500 to-amber-600",
-    pill: "bg-orange-500/10 text-orange-700 dark:text-orange-300",
-  },
-  {
-    key: "amber",
-    label: "Amber",
-    icon: "text-amber-600 dark:text-amber-400",
-    iconBg: "bg-amber-500/10",
-    fill: "bg-amber-500",
-    onFill: "text-zinc-900",
-    border: "border-amber-500",
-    gradient: "from-amber-400 to-orange-500",
-    pill: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
-  },
-  {
-    key: "lime",
-    label: "Lime",
-    icon: "text-lime-600 dark:text-lime-400",
-    iconBg: "bg-lime-500/10",
-    fill: "bg-lime-500",
-    onFill: "text-zinc-900",
-    border: "border-lime-500",
-    gradient: "from-lime-500 to-emerald-600",
-    pill: "bg-lime-500/10 text-lime-700 dark:text-lime-300",
-  },
-  {
-    key: "emerald",
-    label: "Emerald",
-    icon: "text-emerald-600 dark:text-emerald-400",
-    iconBg: "bg-emerald-500/10",
-    fill: "bg-emerald-500",
-    onFill: "text-white",
-    border: "border-emerald-500",
-    gradient: "from-emerald-500 to-teal-600",
-    pill: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-  },
+export const SUBJECT_THEMES = [
   {
     key: "teal",
-    label: "Teal",
-    icon: "text-teal-600 dark:text-teal-400",
-    iconBg: "bg-teal-500/10",
-    fill: "bg-teal-500",
-    onFill: "text-white",
-    border: "border-teal-500",
-    gradient: "from-teal-500 to-cyan-600",
-    pill: "bg-teal-500/10 text-teal-700 dark:text-teal-300",
-  },
-  {
-    key: "cyan",
-    label: "Cyan",
-    icon: "text-cyan-600 dark:text-cyan-400",
-    iconBg: "bg-cyan-500/10",
-    fill: "bg-cyan-500",
-    onFill: "text-zinc-900",
-    border: "border-cyan-500",
-    gradient: "from-cyan-500 to-sky-600",
-    pill: "bg-cyan-500/10 text-cyan-700 dark:text-cyan-300",
+    label: "Lagoon",
+    icon: "text-teal-800 dark:text-teal-300",
+    iconBg: "bg-teal-500/10 dark:bg-teal-400/15",
+    fill: "bg-teal-800",
+    border: "border-teal-700 dark:border-teal-400",
+    gradient: "from-teal-800 to-teal-950",
   },
   {
     key: "sky",
-    label: "Sky",
-    icon: "text-sky-600 dark:text-sky-400",
-    iconBg: "bg-sky-500/10",
-    fill: "bg-sky-500",
-    onFill: "text-white",
-    border: "border-sky-500",
-    gradient: "from-sky-500 to-indigo-600",
-    pill: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
+    label: "Blueprint",
+    icon: "text-sky-800 dark:text-sky-300",
+    iconBg: "bg-sky-500/10 dark:bg-sky-400/15",
+    fill: "bg-sky-800",
+    border: "border-sky-700 dark:border-sky-400",
+    gradient: "from-sky-800 to-sky-950",
+  },
+  {
+    key: "indigo",
+    label: "Indigo",
+    icon: "text-indigo-800 dark:text-indigo-300",
+    iconBg: "bg-indigo-500/10 dark:bg-indigo-400/15",
+    fill: "bg-indigo-800",
+    border: "border-indigo-700 dark:border-indigo-400",
+    gradient: "from-indigo-800 to-indigo-950",
+  },
+  {
+    key: "violet",
+    label: "Iris",
+    icon: "text-violet-800 dark:text-violet-300",
+    iconBg: "bg-violet-500/10 dark:bg-violet-400/15",
+    fill: "bg-violet-800",
+    border: "border-violet-700 dark:border-violet-400",
+    gradient: "from-violet-800 to-violet-950",
+  },
+  {
+    key: "emerald",
+    label: "Pine",
+    icon: "text-emerald-800 dark:text-emerald-300",
+    iconBg: "bg-emerald-500/10 dark:bg-emerald-400/15",
+    fill: "bg-emerald-800",
+    border: "border-emerald-700 dark:border-emerald-400",
+    gradient: "from-emerald-800 to-emerald-950",
+  },
+  {
+    key: "amber",
+    label: "Ochre",
+    icon: "text-amber-800 dark:text-amber-300",
+    iconBg: "bg-amber-500/10 dark:bg-amber-400/15",
+    fill: "bg-amber-800",
+    border: "border-amber-700 dark:border-amber-400",
+    gradient: "from-amber-800 to-amber-950",
   },
   {
     key: "slate",
-    label: "Slate",
-    icon: "text-slate-600 dark:text-slate-300",
-    iconBg: "bg-slate-500/10",
-    fill: "bg-slate-600",
-    onFill: "text-white",
-    border: "border-slate-500",
-    gradient: "from-slate-500 to-zinc-700",
-    pill: "bg-slate-500/10 text-slate-700 dark:text-slate-300",
+    label: "Graphite",
+    icon: "text-slate-800 dark:text-slate-300",
+    iconBg: "bg-slate-500/10 dark:bg-slate-400/15",
+    fill: "bg-slate-800",
+    border: "border-slate-700 dark:border-slate-400",
+    gradient: "from-slate-800 to-slate-950",
   },
-];
+  {
+    key: "cyan",
+    label: "Marine",
+    icon: "text-cyan-800 dark:text-cyan-300",
+    iconBg: "bg-cyan-500/10 dark:bg-cyan-400/15",
+    fill: "bg-cyan-800",
+    border: "border-cyan-700 dark:border-cyan-400",
+    gradient: "from-cyan-800 to-cyan-950",
+  },
+  {
+    key: "lime",
+    label: "Olive",
+    icon: "text-lime-800 dark:text-lime-300",
+    iconBg: "bg-lime-500/10 dark:bg-lime-400/15",
+    fill: "bg-lime-800",
+    border: "border-lime-700 dark:border-lime-400",
+    gradient: "from-lime-800 to-lime-950",
+  },
+  {
+    key: "orange",
+    label: "Copper",
+    icon: "text-orange-800 dark:text-orange-300",
+    iconBg: "bg-orange-500/10 dark:bg-orange-400/15",
+    fill: "bg-orange-800",
+    border: "border-orange-700 dark:border-orange-400",
+    gradient: "from-orange-800 to-orange-950",
+  },
+  {
+    key: "rose",
+    label: "Mulberry",
+    icon: "text-rose-800 dark:text-rose-300",
+    iconBg: "bg-rose-500/10 dark:bg-rose-400/15",
+    fill: "bg-rose-800",
+    border: "border-rose-700 dark:border-rose-400",
+    gradient: "from-rose-800 to-rose-950",
+  },
+  {
+    key: "red",
+    label: "Brick",
+    icon: "text-red-800 dark:text-red-300",
+    iconBg: "bg-red-500/10 dark:bg-red-400/15",
+    fill: "bg-red-800",
+    border: "border-red-700 dark:border-red-400",
+    gradient: "from-red-800 to-red-950",
+  },
+  {
+    key: "fuchsia",
+    label: "Orchid",
+    icon: "text-fuchsia-800 dark:text-fuchsia-300",
+    iconBg: "bg-fuchsia-500/10 dark:bg-fuchsia-400/15",
+    fill: "bg-fuchsia-800",
+    border: "border-fuchsia-700 dark:border-fuchsia-400",
+    gradient: "from-fuchsia-800 to-fuchsia-950",
+  },
+] as const satisfies readonly SubjectTheme[];
 
-const THEMES_BY_KEY = new Map(SUBJECT_THEMES.map(theme => [theme.key, theme]));
+const THEMES_BY_KEY = new Map<string, SubjectTheme>(SUBJECT_THEMES.map(theme => [theme.key, theme]));
 export const DEFAULT_THEME = SUBJECT_THEMES[0];
 
 // ---------------------------------------------------------------------------
@@ -237,9 +212,18 @@ export interface SubjectIconOption {
 }
 
 /** Curated for engineering/science curricula — keys match the lucide component name. */
-export const SUBJECT_ICONS: SubjectIconOption[] = [
+export const SUBJECT_ICONS = [
   { key: "calculator", label: "Calculator", icon: Calculator },
   { key: "sigma", label: "Sigma", icon: Sigma },
+  { key: "workflow", label: "Algorithms", icon: Workflow },
+  { key: "waypoints", label: "Machine learning", icon: Waypoints },
+  { key: "panels-top-left", label: "Operating systems", icon: PanelsTopLeft },
+  { key: "audio-waveform", label: "Signals", icon: AudioWaveform },
+  { key: "chart-scatter", label: "Statistics", icon: ChartScatter },
+  { key: "thermometer", label: "Thermodynamics", icon: Thermometer },
+  { key: "shapes", label: "Geometry", icon: Shapes },
+  { key: "shield-check", label: "Security", icon: ShieldCheck },
+  { key: "cloud", label: "Cloud computing", icon: Cloud },
   { key: "binary", label: "Binary", icon: Binary },
   { key: "atom", label: "Atom", icon: Atom },
   { key: "beaker", label: "Beaker", icon: Beaker },
@@ -275,10 +259,9 @@ export const SUBJECT_ICONS: SubjectIconOption[] = [
   { key: "landmark", label: "Landmark", icon: Landmark },
   { key: "trending-up", label: "Trending", icon: TrendingUp },
   { key: "sparkles", label: "Sparkles", icon: Sparkles },
-];
+] as const satisfies readonly SubjectIconOption[];
 
-const ICONS_BY_KEY = new Map(SUBJECT_ICONS.map(option => [option.key, option]));
-const ICON_KEYS_BY_COMPONENT = new Map(SUBJECT_ICONS.map(option => [option.icon, option.key]));
+const ICONS_BY_KEY = new Map<string, SubjectIconOption>(SUBJECT_ICONS.map(option => [option.key, option]));
 export const DEFAULT_ICON_KEY = "book-open";
 
 // ---------------------------------------------------------------------------
@@ -290,8 +273,8 @@ export type CardPatternKey = "none" | "dots" | "grid" | "rays";
 export type CardSpanKey = "normal" | "wide";
 
 export const CARD_LAYOUTS: { key: CardLayoutKey; label: string; hint: string }[] = [
-  { key: "classic", label: "Classic", hint: "Accent bar with a tinted icon tile" },
-  { key: "gradient", label: "Gradient", hint: "Colour-washed header band" },
+  { key: "classic", label: "Classic", hint: "Tinted icon with a matching edge tab" },
+  { key: "gradient", label: "Gradient", hint: "Shaded ink header" },
   { key: "spotlight", label: "Spotlight", hint: "Oversized watermark icon" },
   { key: "minimal", label: "Minimal", hint: "Quiet, icon beside the title" },
   { key: "solid", label: "Solid", hint: "Whole card in the theme colour" },
@@ -352,6 +335,7 @@ export const patternStyle = (pattern: CardPatternKey): CSSProperties | undefined
 /** The `subjects` columns this module reads. `Subject` satisfies it structurally. */
 export interface SubjectDesignSource {
   slug: string;
+  name?: string;
   card_theme?: string | null;
   card_icon?: string | null;
   card_layout?: string | null;
@@ -389,113 +373,67 @@ export const AUTO_DESIGN: SubjectDesignInput = {
   card_span: null,
 };
 
-/** Slug keywords → icon, so a brand-new subject still gets a meaningful glyph. */
-const ICON_KEYWORDS: [string, string][] = [
-  ["lab", "flask-conical"],
-  ["workshop", "hammer"],
-  ["math", "calculator"],
-  ["calculus", "sigma"],
-  ["algebra", "sigma"],
-  ["statistic", "trending-up"],
-  ["physic", "atom"],
-  ["chem", "beaker"],
-  ["bio", "leaf"],
-  ["micro", "microscope"],
-  ["genet", "dna"],
-  ["med", "stethoscope"],
-  ["environment", "globe"],
-  ["geo", "globe"],
-  ["program", "terminal"],
-  ["pps", "terminal"],
-  ["code", "code"],
-  ["software", "code"],
-  ["algorithm", "binary"],
-  ["data", "database"],
-  ["comput", "cpu"],
-  ["processor", "cpu"],
-  ["digital", "circuit-board"],
-  ["electron", "circuit-board"],
-  ["network", "network"],
-  ["communication-skill", "message-square"],
-  ["commun", "network"],
-  ["electric", "zap"],
-  ["bee", "zap"],
-  ["power", "zap"],
-  ["mech", "wrench"],
-  ["machine", "cog"],
-  ["thermo", "cog"],
-  ["manufactur", "hammer"],
-  ["civil", "hard-hat"],
-  ["structur", "hard-hat"],
-  ["survey", "ruler"],
-  ["graphic", "pen-tool"],
-  ["draw", "drafting-compass"],
-  ["design", "palette"],
-  ["english", "languages"],
-  ["language", "languages"],
-  ["literature", "library"],
-  ["nss", "users"],
-  ["social", "users"],
-  ["psych", "brain"],
-  ["philosoph", "brain"],
-  ["ethic", "scale"],
-  ["law", "scale"],
-  ["constitution", "landmark"],
-  ["histor", "landmark"],
-  ["econom", "trending-up"],
-  ["manage", "trending-up"],
-  ["account", "trending-up"],
-  ["business", "trending-up"],
-  ["entrepreneur", "lightbulb"],
-  ["innovation", "lightbulb"],
+// Specific courses precede broad disciplines. Match whole words so "lab" cannot
+// turn "collaboration" into a chemistry course. Names also cover opaque course IDs.
+type CourseRule = [
+  RegExp,
+  (typeof SUBJECT_THEMES)[number]["key"],
+  (typeof SUBJECT_ICONS)[number]["key"],
 ];
 
-const LEGACY_COLOR_TO_THEME: Record<string, string> = {
-  "text-primary": "indigo",
-  "text-success": "emerald",
-  "text-warning": "amber",
-  "text-destructive": "rose",
-  "text-sky-500": "sky",
-};
+const COURSE_RULES: CourseRule[] = [
+  [/\b(machine learning|deep learning|artificial intelligence|ai|ml|neural networks?)\b/, "teal", "waypoints"],
+  [/\b(data structures?|algorithms?|dsa)\b/, "teal", "workflow"],
+  [/\b(databases?|data base|dbms|sql)\b/, "teal", "database"],
+  [/\b(operating systems?|os)\b/, "teal", "panels-top-left"],
+  [/\b(cyber ?security|security|cryptography)\b/, "teal", "shield-check"],
+  [/\bcloud\b/, "teal", "cloud"],
+  [/\b(networks?|networking|cn)\b/, "teal", "network"],
+  [/\b(data science|statistics?|statistical|probability)\b/, "indigo", "chart-scatter"],
+  [/\b(calculus|algebra|discrete|dm)\b/, "indigo", "sigma"],
+  [/\bgeometry\b/, "indigo", "shapes"],
+  [/\b(math\w*|numerical)\b/, "indigo", "calculator"],
+  [/\b(communication skills?|technical communication)\b/, "violet", "message-square"],
+  [/\b(programming|pps|python|java|oop|oops)\b/, "teal", "terminal"],
+  [/\b(software|code|web)\b/, "teal", "code"],
+  [/\b(signals?|communication systems?|communications?)\b/, "sky", "audio-waveform"],
+  [/\b(electronics?|digital|circuits?|ece|vlsi)\b/, "sky", "circuit-board"],
+  [/\b(electrical|electric|electricity|power|bee|ee)\b/, "sky", "zap"],
+  [/\b(comput\w*|microprocessors?|microcontrollers?|processors?|cse|co)\b/, "teal", "cpu"],
+  [/\bthermo\w*/, "amber", "thermometer"],
+  [/\b(mechan\w*|bme)\b/, "amber", "wrench"],
+  [/\bmachines?\b/, "amber", "cog"],
+  [/\b(workshop|manufactur\w*)\b/, "amber", "hammer"],
+  [/\b(civil|structural|construction)\b/, "amber", "hard-hat"],
+  [/\bsurvey\w*/, "amber", "ruler"],
+  [/\b(graphics?|drawing|drafting)\b/, "amber", "drafting-compass"],
+  [/\bphysics\b/, "cyan", "atom"],
+  [/\bchem\w*/, "emerald", "flask-conical"],
+  [/\b(genetics?|dna|biotech\w*)\b/, "emerald", "dna"],
+  [/\bmicrobiology\b/, "emerald", "microscope"],
+  [/\b(medical|medicine)\b/, "emerald", "stethoscope"],
+  [/\b(bio\w*|environment\w*)\b/, "emerald", "leaf"],
+  [/\b(geography|geology)\b/, "emerald", "globe"],
+  [/\b(english|languages?)\b/, "violet", "languages"],
+  [/\bliterature\b/, "violet", "library"],
+  [/\b(nss|social)\b/, "violet", "users"],
+  [/\b(psychology|philosophy)\b/, "violet", "brain"],
+  [/\b(ethics|law)\b/, "violet", "scale"],
+  [/\b(constitution|history)\b/, "violet", "landmark"],
+  [/\b(econom\w*|management|accounting|business)\b/, "violet", "trending-up"],
+  [/\b(entrepreneur\w*|innovation)\b/, "violet", "lightbulb"],
+  [/\bdesign\b/, "violet", "palette"],
+  [/\b(labs?|laboratory)\b/, "slate", "beaker"],
+];
 
-/** Stable, order-independent hash so a subject's derived look never shifts between renders. */
-const hashSlug = (slug: string) => {
-  let hash = 0;
-  for (let index = 0; index < slug.length; index += 1) {
-    hash = (hash * 31 + slug.charCodeAt(index)) | 0;
+const deriveDesign = (slug: string, name?: string) => {
+  for (const value of [name, slug]) {
+    if (!value) continue;
+    const words = value.toLowerCase().replace(/[^a-z0-9]+/g, " ");
+    const rule = COURSE_RULES.find(([pattern]) => pattern.test(words));
+    if (rule) return { theme: THEMES_BY_KEY.get(rule[1])!, iconKey: rule[2] };
   }
-  return Math.abs(hash);
-};
-
-/**
- * The look a subject gets before anyone designs it.
- *
- * Prefers the legacy `SUBJECT_UI_MAP` entry so subjects that already had a colour keep it,
- * then falls back to a keyword-matched icon and a hash-picked palette — which is what stops
- * every undesigned subject from being an identical indigo book.
- */
-const deriveDesign = (slug: string): { theme: SubjectTheme; iconKey: string } => {
-  const normalized = slug.toLowerCase();
-  const legacy = SUBJECT_UI_MAP[normalized] as { icon?: LucideIcon; color?: string } | undefined;
-  const isLegacyDefault = normalized === "default" || legacy === SUBJECT_UI_MAP["default"];
-
-  let theme: SubjectTheme | undefined;
-  let iconKey: string | undefined;
-
-  if (legacy && !isLegacyDefault) {
-    theme = THEMES_BY_KEY.get(LEGACY_COLOR_TO_THEME[legacy.color ?? ""] ?? "");
-    iconKey = legacy.icon ? ICON_KEYS_BY_COMPONENT.get(legacy.icon) : undefined;
-  }
-
-  if (!iconKey) {
-    iconKey = ICON_KEYWORDS.find(([keyword]) => normalized.includes(keyword))?.[1];
-  }
-
-  if (!theme) {
-    theme = SUBJECT_THEMES[hashSlug(normalized) % SUBJECT_THEMES.length];
-  }
-
-  return { theme, iconKey: iconKey ?? DEFAULT_ICON_KEY };
+  return { theme: DEFAULT_THEME, iconKey: DEFAULT_ICON_KEY };
 };
 
 const asLayout = (value: string | null | undefined): CardLayoutKey | undefined =>
@@ -509,7 +447,7 @@ const asSpan = (value: string | null | undefined): CardSpanKey | undefined =>
 
 /** Resolves a design from a slug plus (possibly partial) saved values. Never throws. */
 export const resolveDesign = (slug: string, saved: SubjectDesignSource | SubjectDesignInput): ResolvedSubjectDesign => {
-  const derived = deriveDesign(slug);
+  const derived = deriveDesign(slug, "name" in saved ? saved.name : undefined);
   const theme = (saved.card_theme ? THEMES_BY_KEY.get(saved.card_theme) : undefined) ?? derived.theme;
   const iconKey = (saved.card_icon && ICONS_BY_KEY.has(saved.card_icon) ? saved.card_icon : undefined) ?? derived.iconKey;
   const badge = saved.card_badge?.trim();

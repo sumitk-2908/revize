@@ -1,10 +1,22 @@
 import os
 import pytest
-from dotenv import load_dotenv
 
-load_dotenv()
-os.environ.setdefault("SUPABASE_URL", "https://test.supabase.co")
-os.environ.setdefault("SUPABASE_KEY", "test-key-anon")
+
+os.environ.setdefault("DATABASE_URL", "postgresql://localhost/test")
+os.environ.setdefault("SECRET_KEY", "offline-test-only")
+os.environ.setdefault("AWS_EC2_METADATA_DISABLED", "true")
+os.environ["SUPABASE_URL"] = "https://test.supabase.co"
+os.environ["SUPABASE_KEY"] = "test-key-anon"
+os.environ["SENTRY_DSN"] = ""
+os.environ["GROQ_API_KEY"] = ""
+os.environ["SARVAM_ENABLED"] = "false"
+os.environ["SARVAM_FALLBACK_ENABLED"] = "false"
+os.environ["SARVAM_TASKS"] = "[]"
+os.environ["SARVAM_API_KEY"] = ""
+os.environ["EMBEDDINGS_ENABLED"] = "false"
+os.environ["AI_SEARCH_PILOT_USER_IDS"] = "[]"
+os.environ["AI_TRIAGE_ENABLED"] = "false"
+os.environ["AI_HYBRID_SEARCH_ENABLED"] = "false"
 
 from httpx import AsyncClient, ASGITransport
 from fastapi.testclient import TestClient
@@ -27,7 +39,9 @@ def reset_rate_limits():
     from app.routers.ai_content import limiter as ai_content_limiter
     from app.routers.documents import limiter as documents_limiter
 
-    for limiter in (app_limiter, documents_limiter, ai_content_limiter):
+    from app.ai_admission import limiter as paid_limiter
+
+    for limiter in (app_limiter, documents_limiter, ai_content_limiter, paid_limiter):
         reset = getattr(limiter._storage, "reset", None)
         if callable(reset):
             reset()

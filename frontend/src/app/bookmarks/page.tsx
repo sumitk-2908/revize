@@ -97,34 +97,29 @@ function BookmarksContent() {
 
   return (
     <div className="animate-fade-up mx-auto w-full max-w-6xl space-y-6">
-      <div className="flex items-center gap-4 rounded-3xl border border-warning/20 bg-warning/5 p-6 shadow-sm">
-        <div className="flex size-12 shrink-0 items-center justify-center rounded-xl bg-warning text-primary-foreground">
-          <Bookmark size={24} />
-        </div>
-        <div>
-          <h1 className="text-3xl font-extrabold tracking-tight text-foreground">My Bookmarks</h1>
-          <p className="mt-1 text-sm font-semibold tracking-wider text-warning">Your saved PDFs and study materials</p>
-        </div>
-      </div>
+      <header className="border-b border-border pb-5">
+        <h1 className="font-display text-4xl font-normal tracking-[-0.02em] text-foreground">Bookmarks</h1>
+        <p className="mt-1 text-base text-muted">Saved notes, papers, and syllabi for offline review</p>
+      </header>
 
       {showContributionPrompt && !isSignedOut && (
-        <div className="flex flex-col gap-4 rounded-2xl border border-warning/20 bg-warning/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-sm font-extrabold tracking-tight text-foreground">Help others build their study library too.</p>
-            <p className="mt-1 text-sm leading-6 font-medium text-muted">Your bookmarks are useful. Upload notes that made a subject click for you.</p>
+            <p className="text-sm font-medium text-foreground">Share notes that helped you</p>
+            <p className="mt-0.5 text-sm text-muted">Upload material for subjects your classmates need.</p>
           </div>
           <div className="flex shrink-0 gap-2">
-            <button onClick={requestUploadPrompt} className="motion-hover motion-active rounded-xl bg-warning px-4 py-2 text-sm font-bold text-white hover:opacity-90">
-              Upload Notes
+            <button onClick={requestUploadPrompt} className="motion-hover motion-active rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">
+              Upload notes
             </button>
             <button
               onClick={() => {
                 dismissContributionPrompt();
                 setShowContributionPrompt(false);
               }}
-              className="motion-hover motion-active rounded-xl px-3 py-2 text-sm font-bold text-muted hover:bg-surface-hover"
+              className="motion-hover motion-active rounded-lg px-3 py-2 text-sm font-medium text-muted hover:bg-surface-hover hover:text-foreground"
             >
-              Later
+              Dismiss
             </button>
           </div>
         </div>
@@ -132,12 +127,12 @@ function BookmarksContent() {
 
       <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {isSignedOut ? (
-          <div className="col-span-full rounded-2xl border border-dashed border-warning/30 bg-warning/5 p-8 text-center">
-            <p className="mx-auto max-w-md text-sm leading-6 font-medium text-muted">
-              Sign in to sync your bookmarks and continue studying across all your devices.
+          <div className="col-span-full rounded-xl border border-dashed border-border bg-surface p-8 text-center">
+            <p className="mx-auto max-w-md text-sm leading-relaxed text-muted">
+              Sign in to sync your bookmarks and pick up studying across devices.
             </p>
-            <button onClick={() => requestAuthPrompt("bookmark")} className="motion-hover motion-active mt-4 rounded-xl bg-warning px-4 py-2 text-sm font-bold text-white hover:opacity-90">
-              Save Bookmarks
+            <button onClick={() => requestAuthPrompt("bookmark")} className="motion-hover motion-active mt-4 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">
+              Sign in to save bookmarks
             </button>
           </div>
         ) : documents.map((doc: DocumentRecord) => (
@@ -151,13 +146,13 @@ function BookmarksContent() {
           />
         ))}
         {documents.length === 0 && !isSignedOut && (
-          <div className="col-span-full rounded-2xl border border-dashed border-warning/30 bg-warning/5 p-8 text-center">
-            <h2 className="text-lg font-extrabold tracking-tight text-foreground">Build your study library</h2>
-            <p className="mx-auto mt-1 max-w-md text-sm leading-6 font-medium text-muted">
-              Bookmark resources you want to revisit before exams.
+          <div className="col-span-full rounded-xl border border-dashed border-border bg-surface p-8 text-center">
+            <h2 className="text-lg font-medium text-foreground">No bookmarks yet</h2>
+            <p className="mx-auto mt-1 max-w-md text-sm text-muted">
+              Save resources you want to revisit before exams.
             </p>
-            <Link href="/recent-uploads" className="motion-hover motion-active mt-4 inline-flex rounded-xl bg-warning px-4 py-2 text-sm font-bold text-white hover:opacity-90">
-              Bookmark Resources
+            <Link href="/recent-uploads" className="motion-hover motion-active mt-4 inline-flex rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">
+              Browse recent uploads
             </Link>
           </div>
         )}

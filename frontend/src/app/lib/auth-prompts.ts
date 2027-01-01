@@ -13,7 +13,9 @@ export type AuthPromptFeature =
   | "profile"
   | "comment"
   | "resourceRequest"
-  | "studySets"
+  | "documentChat"
+  | "documentTutor"
+  | "hybridSearch"
   | "download";
 
 export type AuthPromptCopy = {
@@ -56,15 +58,23 @@ export const AUTH_PROMPT_COPY: Record<AuthPromptFeature, AuthPromptCopy> = {
   },
   comment: {
     title: "Join the discussion",
-    description: "Sign in to ask questions, help others, and add your insights to these notes.",
+    description: "Sign in to ask a question, reply, or upvote a post in your course.",
   },
   resourceRequest: {
     title: "Request a resource",
     description: "Sign in to ask for the notes you need and upvote what other students are missing.",
   },
-  studySets: {
-    title: "Generate flashcards and quizzes",
-    description: "Sign in to generate flashcards and a practice quiz from this document.",
+  documentChat: {
+    title: "Ask about this document",
+    description: "Sign in to ask questions about this document and access your private chat history.",
+  },
+  documentTutor: {
+    title: "Open Tutor Lab",
+    description: "Sign in to request explanations, practice questions and feedback based on this document.",
+  },
+  hybridSearch: {
+    title: "Try semantic search",
+    description: "Sign in to search notes by meaning and jump straight to matching pages.",
   },
   download: {
     title: "Download this document",

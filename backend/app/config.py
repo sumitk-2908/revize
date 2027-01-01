@@ -1,9 +1,11 @@
 import json
 from functools import lru_cache
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
+from uuid import UUID
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
 
 class Settings(BaseSettings):
     APP_NAME: str = "Academic Portal API"
@@ -21,24 +23,43 @@ class Settings(BaseSettings):
     ]
     SENTRY_DSN: str | None = None
 
-    # LLM provider keys for AI summaries and study sets. Both are optional: with
-    # neither set, app.llm returns None and every AI feature is simply absent.
-    #
-    # The fallback exists because Groq's free tier allows 200K tokens/day for the
-    # whole organisation, so a busy afternoon of approvals genuinely exhausts it
-    # and a 429 is routine rather than exceptional. Any OpenAI-compatible
-    # /chat/completions endpoint works as the fallback (Gemini, Cerebras,
-    # Mistral, OpenRouter); it needs a base URL because only Groq's is hardcoded.
+    # Both defaults support Groq's strict structured outputs (constrained decoding).
     GROQ_API_KEY: str | None = None
-    LLM_FALLBACK_API_KEY: str | None = None
-    LLM_FALLBACK_BASE_URL: str | None = None
-    LLM_FALLBACK_MODEL: str | None = None
+    LLM_GROQ_MODEL_FAST: str = "openai/gpt-oss-20b"
+    LLM_GROQ_MODEL_STRONG: str = "openai/gpt-oss-120b"
 
-    # Summaries are short and easy, so they run on the smaller model; flashcards
-    # and quizzes need real comprehension. Both support Groq's strict structured
-    # outputs (constrained decoding), which qwen and the compound systems do not.
-    LLM_MODEL_FAST: str = "openai/gpt-oss-20b"
-    LLM_MODEL_STRONG: str = "openai/gpt-oss-120b"
+    # Only explicitly selected workloads may send inputs to Sarvam.
+    SARVAM_ENABLED: bool = False
+    SARVAM_API_KEY: str | None = None
+    SARVAM_TASKS: frozenset[Literal[
+        "summary", "flashcards", "quiz", "triage", "rag_chat",
+        "tutor_explain", "tutor_practice", "tutor_grade",
+    ]] = frozenset()
+    SARVAM_FALLBACK_ENABLED: bool = False
+    SARVAM_MONTHLY_BUDGET_INR: float = Field(0, ge=0, allow_inf_nan=False)
+    SARVAM_TOTAL_BUDGET_INR: float = Field(0, ge=0, allow_inf_nan=False)
+    SARVAM_TEXT_MAX_INR_PER_MILLION: float = Field(25, ge=25, allow_inf_nan=False)
+    SARVAM_EMBEDDING_MAX_INR_PER_MILLION: float = Field(2, ge=2, allow_inf_nan=False)
+    EMBEDDINGS_ENABLED: bool = False
+    EMBEDDINGS_MODEL_VERSION: str = Field("v1", pattern=r"^[a-zA-Z0-9._-]{1,64}$")
+
+    AI_TRIAGE_ENABLED: bool = False
+    # Server-side daily request quota per signed-in user for live student AI calls.
+    AI_CHAT_ENABLED: bool = False
+    AI_TUTOR_ENABLED: bool = False
+    AI_GRADING_ENABLED: bool = False
+    AI_HYBRID_SEARCH_ENABLED: bool = False
+    AI_SEARCH_PILOT_USER_IDS: frozenset[UUID] = frozenset()
+    AI_DAILY_REQUEST_LIMIT_PER_USER: int = 5
+    AI_SEARCH_DAILY_LIMIT_PER_USER: int = 30
+    AI_SEARCH_RPM_PER_USER: int = 10
+    AI_ADMIN_DAILY_LIMIT: int = 20
+    AI_INDEX_DAILY_LIMIT: int = 20
+    AI_GROQ_RPM: int = 10
+    AI_GROQ_RPD: int = 100
+    AI_GROQ_TPM: int = 8_000
+    AI_GROQ_TPD: int = 200_000
+    AI_MONTHLY_TOKEN_BUDGET: int = 5_000_000
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 

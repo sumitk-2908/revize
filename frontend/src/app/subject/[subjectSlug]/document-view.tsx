@@ -4,11 +4,7 @@ import { Metadata } from "next";
 import { supabase } from "@/app/lib/api/core";
 import { subjectSlug as slugifySubject, documentPath, isModulelessDocument } from "@/components/layout/utils";
 import { normalizeTitle } from "@/app/lib/subject-config";
-import Breadcrumb from "@/components/ui/Breadcrumb";
-import { CommentSection } from "@/components/comments/CommentSection";
-import AiStudyTools from "@/components/subject/AiStudyTools";
-// Standard import of the wrapper component
-import PDFViewerWrapper from "@/components/pdf/PDFViewerWrapper";
+import DocumentReaderWorkspace from "@/components/subject/DocumentReaderWorkspace";
 
 /**
  * The document page, shared by the two URL shapes that can address a document:
@@ -23,7 +19,7 @@ import PDFViewerWrapper from "@/components/pdf/PDFViewerWrapper";
  */
 
 const DOCUMENT_SELECT =
-  "*, document_analytics(upvotes, view_count, download_count), document_ai_content(kind, payload, version, status)";
+  "*, document_analytics(upvotes, view_count, download_count)";
 
 /** The module a URL segment addresses, or null when the URL carries no module. */
 const moduleNumberOf = (moduleSlug: string | null) => {
@@ -156,35 +152,9 @@ export default async function DocumentView({
     redirect(canonicalPath);
   }
 
-  const summaryContent = documentMeta.document_ai_content?.find(
-    (content) => content.kind === "summary" && content.status === "published",
-  );
-  const summaryPayload =
-    summaryContent?.payload && typeof summaryContent.payload === "object" && !Array.isArray(summaryContent.payload)
-      ? summaryContent.payload as { summary?: unknown; key_points?: unknown }
-      : null;
-  const summaryText = typeof summaryPayload?.summary === "string" ? summaryPayload.summary : "";
-  const keyPoints = Array.isArray(summaryPayload?.key_points)
-    ? summaryPayload.key_points.filter((point): point is string => typeof point === "string")
-    : [];
-  // Handed to AiStudyTools rather than rendered here, so the text still arrives
-  // in the server-rendered HTML (and stays indexable) while the student reveals
-  // it with the Generate button.
-  const summary =
-    summaryContent && (summaryText || keyPoints.length > 0)
-      ? { text: summaryText, keyPoints }
-      : null;
-
-  // Use the wrapper to render the client logic.
-
   return (
-    <div className="mx-auto max-w-[90rem] space-y-4">
-      <Breadcrumb />
-      <div className="min-w-0 space-y-6">
-        <PDFViewerWrapper documentMeta={documentMeta} />
-        <AiStudyTools documentId={documentMeta.id} summary={summary} />
-        <CommentSection documentId={documentMeta.id} />
-      </div>
+    <div className="mx-auto max-w-[90rem] space-y-3 pb-14 lg:pb-0">
+      <DocumentReaderWorkspace key={documentMeta.id} documentMeta={documentMeta} />
     </div>
   );
 }

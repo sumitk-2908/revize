@@ -1,0 +1,53 @@
+﻿[data-discussion-body] > * + * {
+  margin-top: 0.75rem;
+}
+[data-discussion-body] :is(h1, h2, h3, h4, h5, h6) {
+  font-weight: 600;
+  font-size: 1rem;
+}
+[data-discussion-body] ul {
+  list-style: disc;
+  padding-left: 1.5rem;
+}
+[data-discussion-body] ol {
+  list-style: decimal;
+  padding-left: 1.5rem;
+}
+[data-discussion-body] blockquote {
+  border-left: 3px solid var(--border);
+  padding-left: 0.75rem;
+  color: var(--muted);
+}
+[data-discussion-body] :is(pre, table, .katex-display) {
+  display: block;
+  overflow-x: auto;
+  max-width: 100%;
+}
+[data-discussion-body] :is(pre, :not(pre) > code) {
+  background: var(--surface-hover);
+  border-radius: var(--radius);
+  padding: 0.15rem 0.35rem;
+  font-size: 0.875em;
+}
+[data-discussion-body] pre {
+  padding: 1rem;
+}
+[data-discussion-body] :is(td, th) {
+  border: 1px solid var(--border);
+  padding: 0.25rem 0.5rem;
+}
+[data-discussion-body]
+  :is(.hljs-keyword, .hljs-tag, .hljs-literal, .hljs-number) {
+  color: var(--ribbon-text);
+}
+[data-discussion-body] :is(.hljs-string, .hljs-attr) {
+  color: var(--success);
+}
+[data-discussion-body] .hljs-title {
+  color: var(--warning);
+  font-weight: 600;
+}
+[data-discussion-body] .hljs-comment {
+  color: var(--muted);
+  font-style: italic;
+}

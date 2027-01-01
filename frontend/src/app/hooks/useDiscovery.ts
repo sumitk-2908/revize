@@ -12,7 +12,14 @@ export function useDiscovery(featureKey: DiscoveryFeature) {
   const [isVisible, setIsVisible] = useState(false);
 
   useEffect(() => {
+    const desktop = window.matchMedia('(min-width: 768px)');
     const checkState = () => {
+      // The mobile search button is already labelled. Leave the breadcrumb
+      // clear and preserve the first-visit hint for larger screens.
+      if (featureKey === 'command_palette' && !desktop.matches) {
+        setIsVisible(false);
+        return;
+      }
       try {
         const stored = localStorage.getItem(STORAGE_KEY);
         const state: DiscoveryState = stored ? JSON.parse(stored) : {};
@@ -35,7 +42,11 @@ export function useDiscovery(featureKey: DiscoveryFeature) {
     checkState();
     
     window.addEventListener('discovery_state_changed', checkState);
-    return () => window.removeEventListener('discovery_state_changed', checkState);
+    if (featureKey === 'command_palette') desktop.addEventListener('change', checkState);
+    return () => {
+      window.removeEventListener('discovery_state_changed', checkState);
+      desktop.removeEventListener('change', checkState);
+    };
   }, [featureKey]);
 
   const dismiss = () => {

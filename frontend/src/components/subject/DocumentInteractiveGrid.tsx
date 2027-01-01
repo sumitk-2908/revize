@@ -1,7 +1,8 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Eye, FileQuestion, Upload } from "lucide-react";
 import { trackDocumentStat, toggleUpvote, getUserUpvotes } from "@/app/lib/api/analytics";
 import { deleteDocument, getPaginatedDocumentsByModule } from "@/app/lib/api/documents";
@@ -18,7 +19,7 @@ import { useBookmarks, useToggleBookmarkMutation } from "@/app/hooks/useBookmark
 import { useWindowVirtualizer } from "@tanstack/react-virtual";
 import { DocumentGridSkeleton, EmptyState, CenteredSpinner } from "@/components/layout/SharedLayouts";
 import DocumentCard from "@/components/ui/DocumentCard";
-import type { DocumentWithAnalytics, InfiniteDocumentsData, StoredBookmark } from "@/app/lib/document-types";
+import type { DocumentWithAnalytics, InfiniteDocumentsData } from "@/app/lib/document-types";
 
 export interface PaginationConfig {
   queryKey: string[];
@@ -40,6 +41,7 @@ export default function DocumentInteractiveGrid({
   paginationConfig?: PaginationConfig;
 }) {
   const queryClient = useQueryClient();
+  const router = useRouter();
   const [deletedIds, setDeletedIds] = useState<number[]>([]);
   const [upvotes, setUpvotes] = useState<number[]>([]);
   const [upvoteCounts, setUpvoteCounts] = useState<Record<number, number>>({});
@@ -50,6 +52,7 @@ export default function DocumentInteractiveGrid({
   const [showContributionPrompt, setShowContributionPrompt] = useState(false);
   const [downloadingIds, setDownloadingIds] = useState<number[]>([]);
   const [isClient, setIsClient] = useState(false);
+  const loadMoreRef = useRef<HTMLDivElement | null>(null);
 
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage } = useInfiniteQuery({
     queryKey: paginationConfig ? paginationConfig.queryKey : ['static-grid'],
@@ -104,25 +107,68 @@ export default function DocumentInteractiveGrid({
   }, []);
 
   const rowCount = Math.ceil(displayDocuments.length / cols);
+  const shouldVirtualize = isClient && displayDocuments.length > 24;
 
   const virtualizer = useWindowVirtualizer({
-    count: hasNextPage ? rowCount + 1 : rowCount,
-    // The compact mobile card is shorter than the desktop card. Keeping this
-    // estimate close to the rendered height prevents excessive blank space
-    // between virtualized rows while preserving a little room for wrapping.
-    estimateSize: () => cols === 1 ? 330 : 380,
-    overscan: 2,
+    count: shouldVirtualize ? (hasNextPage ? rowCount + 1 : rowCount) : 0,
+    // Dynamic measurement replaces the forced fixed row height below.
+    estimateSize: () => (cols === 1 ? 360 : 390),
+    overscan: 3,
+    measureElement: (element) => element.getBoundingClientRect().height,
   });
 
   const virtualItems = virtualizer.getVirtualItems();
+  const virtualizerRef = useRef(virtualizer);
 
   useEffect(() => {
+    virtualizerRef.current = virtualizer;
+  });
+
+  useEffect(() => {
+    if (!shouldVirtualize) return;
+    virtualizerRef.current.measure();
+  }, [cols, shouldVirtualize]);
+
+  useEffect(() => {
+    if (!shouldVirtualize) return;
+    let rafId: number | null = null;
+    const handleResize = () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      rafId = requestAnimationFrame(() => {
+        virtualizerRef.current.measure();
+      });
+    };
+    window.addEventListener("resize", handleResize);
+    return () => {
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", handleResize);
+    };
+  }, [shouldVirtualize]);
+
+  useEffect(() => {
+    if (!shouldVirtualize) return;
     const lastItem = virtualItems[virtualItems.length - 1];
     if (!lastItem) return;
     if (lastItem.index >= rowCount - 1 && hasNextPage && !isFetchingNextPage && paginationConfig) {
       fetchNextPage();
     }
-  }, [virtualItems, hasNextPage, isFetchingNextPage, fetchNextPage, rowCount, paginationConfig]);
+  }, [shouldVirtualize, virtualItems, hasNextPage, isFetchingNextPage, fetchNextPage, rowCount, paginationConfig]);
+
+  useEffect(() => {
+    if (shouldVirtualize || !hasNextPage || isFetchingNextPage || !paginationConfig) return;
+    const node = loadMoreRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          fetchNextPage();
+        }
+      },
+      { rootMargin: "200px" }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [shouldVirtualize, hasNextPage, isFetchingNextPage, paginationConfig, fetchNextPage]);
 
   const toggleBookmark = async (id: number) => {
     if (!userId) {
@@ -279,6 +325,7 @@ export default function DocumentInteractiveGrid({
         };
       });
     }
+    if (paginationConfig) router.refresh();
     setDocumentToDelete(null);
   };
 
@@ -333,44 +380,62 @@ export default function DocumentInteractiveGrid({
         </div>
       )}
 
-      {!isClient ? (
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-          {displayDocuments.map((doc) => (
-            <DocumentCard
-              key={doc.id}
-              doc={doc}
-              subjectSlug={subjectSlug}
-              isBookmarked={bookmarks.includes(doc.id)}
-              isUpvoted={upvotes.includes(doc.id)}
-              currentUpvoteCount={upvoteCounts[doc.id]}
-              isAdmin={isAdmin}
-              onDownload={handleDownload}
-              onToggleBookmark={toggleBookmark}
-              onToggleUpvote={handleToggleUpvote}
-              onDelete={setDocumentToDelete}
-              isDownloading={downloadingIds.includes(doc.id)}
-            />
-          ))}
-        </div>
+      {!shouldVirtualize ? (
+        <>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {displayDocuments.map((doc) => (
+              <DocumentCard
+                key={doc.id}
+                doc={doc}
+                subjectSlug={subjectSlug}
+                isBookmarked={bookmarks.includes(doc.id)}
+                isUpvoted={upvotes.includes(doc.id)}
+                currentUpvoteCount={upvoteCounts[doc.id]}
+                isAdmin={isAdmin}
+                onDownload={handleDownload}
+                onToggleBookmark={toggleBookmark}
+                onToggleUpvote={handleToggleUpvote}
+                onDelete={setDocumentToDelete}
+                isDownloading={downloadingIds.includes(doc.id)}
+              />
+            ))}
+          </div>
+          {paginationConfig && hasNextPage && (
+            <div ref={loadMoreRef} className="mt-6 flex justify-center">
+              {isFetchingNextPage ? (
+                <CenteredSpinner />
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => fetchNextPage()}
+                  className="motion-hover motion-active rounded-lg border border-border bg-surface px-4 py-2 text-sm font-medium text-foreground hover:bg-surface-hover"
+                >
+                  Load more documents
+                </button>
+              )}
+            </div>
+          )}
+        </>
       ) : (
-        <div style={{ height: `${virtualizer.getTotalSize()}px`, width: '100%', position: 'relative' }}>
+        <div style={{ height: `${virtualizer.getTotalSize()}px`, width: "100%", position: "relative" }}>
           {virtualizer.getVirtualItems().map((virtualRow) => {
             const isLoaderRow = virtualRow.index > rowCount - 1;
 
             return (
               <div
                 key={virtualRow.key}
+                data-index={virtualRow.index}
+                ref={virtualizer.measureElement}
                 style={{
-                  position: 'absolute',
+                  position: "absolute",
                   top: 0,
                   left: 0,
-                  width: '100%',
-                  height: `${virtualRow.size}px`,
+                  width: "100%",
                   transform: `translateY(${virtualRow.start}px)`,
-                  display: 'grid',
+                  display: "grid",
                   gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`,
-                  gap: '1.5rem',
-                  paddingBottom: '1.5rem'
+                  gap: "1rem",
+                  paddingBottom: "1rem",
                 }}
               >
                 {isLoaderRow ? (
@@ -409,17 +474,17 @@ export default function DocumentInteractiveGrid({
       <AlertDialog.Root open={documentToDelete !== null} onOpenChange={(open) => !open && setDocumentToDelete(null)}>
         <AlertDialog.Portal>
           <AlertDialog.Overlay className="motion-modal data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" />
-          <AlertDialog.Content className="motion-modal fixed top-[50%] left-[50%] z-50 grid w-full max-w-md translate-[-50%] gap-4 rounded-2xl border border-border bg-surface p-6 shadow-lg">
-            <AlertDialog.Title className="text-lg font-bold text-foreground">Confirm Deletion</AlertDialog.Title>
+          <AlertDialog.Content className="motion-modal fixed top-[50%] left-[50%] z-50 grid w-[calc(100%-2rem)] max-w-md translate-[-50%] gap-4 rounded-2xl border border-border bg-surface p-6 shadow-lg">
+            <AlertDialog.Title className="text-lg font-medium text-foreground">Delete document</AlertDialog.Title>
             <AlertDialog.Description className="text-sm text-muted">
               Are you sure you want to delete this document? This action cannot be undone.
             </AlertDialog.Description>
             <div className="mt-4 flex justify-end gap-3">
               <AlertDialog.Cancel asChild>
-                <button className="motion-hover motion-active rounded-xl px-4 py-2 text-sm font-bold text-muted hover:bg-surface-hover">Cancel</button>
+                <button className="motion-hover motion-active rounded-lg px-4 py-2 text-sm font-medium text-muted hover:bg-surface-hover hover:text-foreground">Cancel</button>
               </AlertDialog.Cancel>
               <AlertDialog.Action asChild>
-                <button onClick={confirmDelete} className="motion-hover motion-active rounded-xl bg-destructive px-4 py-2 text-sm font-bold text-destructive-foreground hover:opacity-90">Delete Document</button>
+                <button onClick={confirmDelete} className="motion-hover motion-active rounded-lg bg-destructive px-4 py-2 text-sm font-medium text-destructive-foreground hover:opacity-90">Delete document</button>
               </AlertDialog.Action>
             </div>
           </AlertDialog.Content>

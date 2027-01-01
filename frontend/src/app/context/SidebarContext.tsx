@@ -11,16 +11,19 @@ interface SidebarContextType {
   pathname: string;
   isOffline: boolean;
   sidebarCollapsed: boolean;
+  setReaderCollapsed: (value: boolean | null) => void;
   showMobileMenu: boolean;
   sidebarLoading: boolean;
   pendingCount: number;
   searchQuery: string;
+  searchMode: "keyword" | "hybrid";
   globalSearchResults: DocumentWithAnalytics[];
   isSearching: boolean;
 
   setSidebarCollapsed: (v: boolean) => void;
   setShowMobileMenu: (v: boolean) => void;
   setSearchQuery: (v: string) => void;
+  setSearchMode: (v: "keyword" | "hybrid") => void;
 }
 
 const SidebarContext = createContext<SidebarContextType | undefined>(undefined);
@@ -28,12 +31,14 @@ const SidebarContext = createContext<SidebarContextType | undefined>(undefined);
 export function SidebarProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [isOffline, setIsOffline] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(true);
+  const [readerCollapsed, setReaderCollapsed] = useState<boolean | null>(null);
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const [sidebarLoading, setSidebarLoading] = useState(true);
   const [pendingCount, setPendingCount] = useState(0);
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchMode, setSearchMode] = useState<"keyword" | "hybrid">("keyword");
   const [globalSearchResults, setGlobalSearchResults] = useState<DocumentWithAnalytics[]>([]);
   const [isSearching, setIsSearching] = useState(false);
 
@@ -75,27 +80,47 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
         setSidebarCollapsed(false);
       } else if (event === 'SIGNED_OUT') {
         setSidebarCollapsed(true);
+        setSearchMode("keyword");
       }
     });
     return () => subscription.unsubscribe();
   }, [refreshSidebarData]);
 
   useEffect(() => {
-    const fetchSearchResults = async () => {
-      if (!searchQuery.trim()) { setGlobalSearchResults([]); return; }
-      setIsSearching(true);
-      const response = await searchDocuments({ query: searchQuery, limit: 8 });
+    // Coordinate with CommandPalette so semantic/hybrid mode never sends a
+    // duplicate keyword request while the user types.
+    if (searchMode === "hybrid") {
+      setIsSearching(false);
+      return;
+    }
+    if (!searchQuery.trim()) {
+      setGlobalSearchResults([]);
+      setIsSearching(false);
+      return;
+    }
+    const controller = new AbortController();
+    setGlobalSearchResults([]);
+    setIsSearching(true);
+    const debounceTimer = setTimeout(async () => {
+      const response = await searchDocuments({
+        query: searchQuery,
+        limit: 8,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || response.aborted) return;
       setGlobalSearchResults(response.data);
       setIsSearching(false);
+    }, 300);
+    return () => {
+      clearTimeout(debounceTimer);
+      controller.abort();
     };
-    const debounceTimer = setTimeout(fetchSearchResults, 300);
-    return () => clearTimeout(debounceTimer);
-  }, [searchQuery]);
+  }, [searchQuery, searchMode]);
 
   return (
     <SidebarContext.Provider value={{
-      pathname, isOffline, sidebarCollapsed, showMobileMenu, sidebarLoading, pendingCount, searchQuery, globalSearchResults, isSearching,
-      setSidebarCollapsed, setShowMobileMenu, setSearchQuery
+      pathname, isOffline, sidebarCollapsed: readerCollapsed ?? sidebarCollapsed, showMobileMenu, sidebarLoading, pendingCount, searchQuery, searchMode, globalSearchResults, isSearching,
+      setReaderCollapsed, setSidebarCollapsed: readerCollapsed === null ? setSidebarCollapsed : setReaderCollapsed, setShowMobileMenu, setSearchQuery, setSearchMode
     }}>
       {children}
     </SidebarContext.Provider>

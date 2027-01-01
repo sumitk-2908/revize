@@ -2,7 +2,7 @@
 
 import DocumentCard from "@/components/ui/DocumentCard";
 import { DocumentWithAnalytics } from "@/app/lib/document-types";
-import { Flame, ArrowRight } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { useState, useRef } from "react";
 import { trackDocumentStat } from "@/app/lib/api/analytics";
@@ -49,18 +49,13 @@ export function TrendingCarousel({ documents }: TrendingCarouselProps) {
 
   return (
     <div className="mb-16 w-full pt-8">
-      <div className="mb-6 flex items-center justify-between px-4 sm:px-0">
-        <div className="flex items-center gap-2">
-          <div className="flex size-10 items-center justify-center rounded-xl bg-orange-500/10 text-orange-500">
-            <Flame size={20} className="animate-pulse" />
-          </div>
-          <div>
-            <h2 className="text-2xl font-bold text-foreground">Recently Uploaded</h2>
-            <p className="text-sm text-muted">The newest resources added by the community</p>
-          </div>
+      <div className="mb-5 flex items-baseline justify-between border-b border-border pb-3 px-4 sm:px-0">
+        <div>
+          <h2 className="text-xl font-medium text-foreground">Recent uploads</h2>
+          <p className="mt-0.5 text-sm text-subtle">Newest approved files added by students</p>
         </div>
-        <Link href="/recent-uploads" className="hidden items-center gap-1 text-sm font-semibold text-primary hover:underline sm:flex">
-          View all <ArrowRight size={16} />
+        <Link href="/recent-uploads" className="hidden items-center gap-1 text-sm font-medium text-foreground hover:text-ribbon-text sm:flex">
+          View all <ArrowRight size={15} strokeWidth={1.5} />
         </Link>
       </div>
 

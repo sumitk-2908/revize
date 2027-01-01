@@ -78,6 +78,43 @@ export const getPaginatedDocumentsByModule = async (
   };
 };
 
+export async function getModuleCategoryCounts(
+  moduleId: number,
+  subjectName: string,
+  completeList?: Pick<DocumentRecord, "category">[],
+) {
+  const counts = { all: 0, notes: 0, pyq: 0, tutorial_sheet: 0, syllabus: 0 };
+  function tally(rows: Pick<DocumentRecord, "category">[]) {
+    for (const { category } of rows) {
+      counts.all++;
+      if (category === "notes" || category === "pyq" || category === "tutorial_sheet" || category === "syllabus") {
+        counts[category]++;
+      }
+    }
+  }
+
+  if (completeList) {
+    tally(completeList);
+    return counts;
+  }
+
+  // Filtered or paginated results omit other categories. Read only category
+  // values in stable order, respecting the server's maximum response size.
+  do {
+    const { data, count, error } = await supabase
+      .from("documents")
+      .select("category", { count: "exact" })
+      .eq("module_id", moduleId)
+      .eq("status", "approved")
+      .ilike("subject", subjectName)
+      .order("id")
+      .range(counts.all, counts.all + 999);
+    if (error || !data) return null;
+    tally(data);
+    if (count === null || counts.all >= count || !data.length) return counts;
+  } while (true);
+}
+
 export interface SearchOptions {
   query?: string;
   page?: number;
@@ -86,6 +123,7 @@ export interface SearchOptions {
   sortOrder?: 'asc' | 'desc';
   category?: string;
   subject?: string;
+  signal?: AbortSignal;
 }
 
 export const searchDocuments = async (options: SearchOptions = {}) => {
@@ -96,7 +134,8 @@ export const searchDocuments = async (options: SearchOptions = {}) => {
     sortBy = "created_at",
     sortOrder = "desc",
     category,
-    subject
+    subject,
+    signal,
   } = options;
 
   const params = new URLSearchParams({
@@ -111,7 +150,7 @@ export const searchDocuments = async (options: SearchOptions = {}) => {
   if (subject) params.append("subject", subject);
 
   try {
-    const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/v1/documents/search?${params.toString()}`);
+    const response = await fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/v1/documents/search?${params.toString()}`, { signal });
     if (!response.ok) {
       throw new Error(`Search failed: ${response.statusText}`);
     }
@@ -120,10 +159,14 @@ export const searchDocuments = async (options: SearchOptions = {}) => {
       data: (result.data as unknown as DocumentWithAnalytics[]) || [],
       totalPages: result.totalPages || 0,
       totalItems: result.totalItems || 0,
+      aborted: false,
     };
   } catch (error) {
+    if (signal?.aborted || (error instanceof DOMException && error.name === "AbortError")) {
+      return { data: [], totalPages: 0, totalItems: 0, aborted: true };
+    }
     console.error("FastAPI Search Error:", error);
-    return { data: [], totalPages: 0, totalItems: 0 };
+    return { data: [], totalPages: 0, totalItems: 0, aborted: false };
   }
 };
 
@@ -184,7 +227,9 @@ export const uploadWithProgress = (
         resolve(JSON.parse(xhr.responseText));
       } else {
         onStateChange("error");
-        let errorMsg = "Upload failed on the server.";
+        let errorMsg = xhr.status === 413
+          ? "This file is too large. Choose a smaller file and try again."
+          : "The server couldn’t accept your upload. Try again in a few minutes.";
         let duplicateError: DuplicateUploadError | null = null;
         try {
           const response = JSON.parse(xhr.responseText);

@@ -13,7 +13,7 @@ export interface NewRequestDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Raised when the insert failed only because the profile has no name yet, so
-   *  the board can open InlineProfileSetupModal — the flow CommentSection uses. */
+   *  the board can open InlineProfileSetupModal. */
   onProfileNameRequired: () => void;
 }
 

@@ -66,63 +66,61 @@ export default function RequestCard({
   const isFulfilled = request.status === "fulfilled";
   const isClosed = request.status === "closed";
 
-  const accent = isFulfilled
-    ? "border-success/30 bg-success/5"
-    : isClosed
-      ? "border-border bg-surface-hover/40"
-      : "border-border bg-surface";
+  const accent = isClosed
+    ? "border-border bg-surface-hover/50"
+    : "border-border bg-surface";
 
   return (
-    <article className={`motion-hover flex flex-col gap-4 rounded-2xl border p-5 shadow-sm sm:flex-row sm:items-start ${accent}`}>
+    <article className={`motion-hover flex flex-col gap-4 rounded-xl border p-5 ${accent}`}>
       <button
         type="button"
         onClick={() => onToggleUpvote(request)}
         aria-label={isUpvoted ? `Remove your upvote from ${request.title}` : `Upvote ${request.title}`}
         aria-pressed={isUpvoted}
-        className={`motion-hover motion-active flex shrink-0 flex-row items-center justify-center gap-1.5 self-start rounded-xl border px-3 py-2 text-sm font-bold tabular-nums sm:w-16 sm:flex-col sm:gap-0.5 sm:py-2.5 ${
+        className={`motion-hover motion-active flex shrink-0 flex-row items-center justify-center gap-1.5 self-start rounded-lg border px-3 py-2 font-mono text-xs font-medium tabular-nums sm:w-14 sm:flex-col sm:gap-0.5 sm:py-2.5 ${
           isUpvoted
-            ? "border-success bg-success/10 text-success hover:bg-success/20"
-            : "border-border text-muted hover:border-success/50 hover:text-success"
+            ? "border-foreground bg-accent text-foreground"
+            : "border-border text-muted hover:border-border-strong hover:text-foreground"
         }`}
       >
-        <ThumbsUp size={14} className={isUpvoted ? "fill-success" : ""} aria-hidden="true" />
+        <ThumbsUp size={13} strokeWidth={1.5} className={isUpvoted ? "fill-current" : ""} aria-hidden="true" />
         {request.upvote_count}
       </button>
 
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-md bg-foreground/80 px-2 py-1 text-xs font-extrabold tracking-wider text-background uppercase">
-            <Icon size={11} aria-hidden="true" />
+          <span className="inline-flex items-center gap-1.5 rounded-md border border-border bg-surface-hover px-2 py-0.5 text-xs font-medium text-foreground">
+            <Icon size={12} strokeWidth={1.5} aria-hidden="true" className="text-subtle" />
             {CATEGORY_LABELS[request.category] || request.category}
           </span>
           {isFulfilled && (
-            <span className="inline-flex items-center gap-1 rounded-md bg-success/15 px-2 py-1 text-xs font-extrabold tracking-wider text-success uppercase">
-              <CheckCircle2 size={11} aria-hidden="true" /> Fulfilled
+            <span className="inline-flex items-center gap-1 rounded-md bg-success/10 px-2 py-0.5 text-xs font-medium text-success">
+              <CheckCircle2 size={12} strokeWidth={1.5} aria-hidden="true" /> Fulfilled
             </span>
           )}
           {isClosed && (
-            <span className="inline-flex items-center gap-1 rounded-md bg-surface-hover px-2 py-1 text-xs font-extrabold tracking-wider text-muted uppercase">
-              <XCircle size={11} aria-hidden="true" /> Closed
+            <span className="inline-flex items-center gap-1 rounded-md bg-surface-hover px-2 py-0.5 text-xs font-medium text-muted">
+              <XCircle size={12} strokeWidth={1.5} aria-hidden="true" /> Closed
             </span>
           )}
         </div>
 
-        <h3 className="mt-2 text-lg leading-tight font-bold tracking-tight text-foreground">
+        <h3 className="mt-2 text-xl leading-snug font-medium text-foreground">
           {request.title}
         </h3>
 
-        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm font-medium text-muted">
-          <span className="font-bold text-primary uppercase">{request.subject}</span>
+        <p className="mt-1 flex flex-wrap items-center gap-1.5 text-sm text-muted">
+          <span className="font-medium text-foreground">{request.subject}</span>
           {request.module_id != null && (
             <>
               <span aria-hidden="true">·</span>
-              <span>Module {request.module_id}</span>
+              <span className="font-mono text-xs tabular-nums">Module {request.module_id}</span>
             </>
           )}
           <span aria-hidden="true">·</span>
-          <span>{request.requester_name || "A student"}</span>
+          <span>{request.requester_name || "Student"}</span>
           <span aria-hidden="true">·</span>
-          <span>{getTimeAgo(request.created_at)}</span>
+          <span className="font-mono text-xs text-subtle tabular-nums">{getTimeAgo(request.created_at)}</span>
         </p>
 
         {request.details && (

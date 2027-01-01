@@ -42,34 +42,34 @@ export default async function ContributorPage({
   return (
     <div className="animate-fade-up container mx-auto px-4 py-8 max-w-6xl space-y-8">
       {/* Header Profile Section */}
-      <div className="flex flex-col items-center justify-center gap-4 text-center pb-8 border-b border-border">
-        <div className="flex h-24 w-24 items-center justify-center rounded-full bg-primary/10 border-4 border-background shadow-xl text-primary">
-          <User size={48} />
+      <div className="flex flex-col items-center justify-center gap-4 border-b border-border pb-8 text-center">
+        <div className="flex h-20 w-20 items-center justify-center rounded-full border border-border bg-surface-hover text-foreground sm:h-24 sm:w-24">
+          <User size={40} strokeWidth={1.5} aria-hidden="true" />
         </div>
         <div>
-          <h1 className="text-3xl font-extrabold tracking-tight">{contributorName}</h1>
-          <p className="mt-2 text-sm text-muted font-medium uppercase tracking-wider">Community Contributor</p>
+          <h1 className="font-display text-3xl font-normal tracking-[-0.02em] text-foreground sm:text-4xl">{contributorName}</h1>
+          <p className="mt-1.5 text-sm font-medium text-muted">Community contributor</p>
         </div>
         
         {/* Stats Row */}
-        <div className="mt-4 flex gap-4">
-          <div className="flex flex-col items-center justify-center rounded-2xl bg-surface-hover px-6 py-3 border border-border">
-            <span className="text-2xl font-black text-foreground tabular-nums">{totalUploads}</span>
-            <span className="text-xs font-bold text-muted uppercase tracking-wider">Uploads</span>
+        <div className="mt-4 grid w-full max-w-md grid-cols-3 gap-2.5 sm:gap-4">
+          <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface px-3 py-3 sm:px-6">
+            <span className="text-2xl font-medium text-foreground tabular-nums">{totalUploads}</span>
+            <span className="mt-0.5 text-xs font-medium text-muted">Uploads</span>
           </div>
-          <div className="flex flex-col items-center justify-center rounded-2xl bg-surface-hover px-6 py-3 border border-border">
-            <span className="text-2xl font-black text-foreground tabular-nums">{totalViews}</span>
-            <span className="text-xs font-bold text-muted uppercase tracking-wider">Views</span>
+          <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface px-3 py-3 sm:px-6">
+            <span className="text-2xl font-medium text-foreground tabular-nums">{totalViews}</span>
+            <span className="mt-0.5 text-xs font-medium text-muted">Views</span>
           </div>
-          <div className="flex flex-col items-center justify-center rounded-2xl bg-surface-hover px-6 py-3 border border-border">
-            <span className="text-2xl font-black text-foreground tabular-nums">{totalDownloads}</span>
-            <span className="text-xs font-bold text-muted uppercase tracking-wider">Downloads</span>
+          <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface px-3 py-3 sm:px-6">
+            <span className="text-2xl font-medium text-foreground tabular-nums">{totalDownloads}</span>
+            <span className="mt-0.5 text-xs font-medium text-muted">Downloads</span>
           </div>
         </div>
       </div>
 
       <div>
-        <h2 className="text-xl font-extrabold mb-6">Contributions</h2>
+        <h2 className="mb-6 text-lg font-medium text-foreground">Contributions</h2>
         <ErrorBoundary
           title="Documents could not load"
           message="There was an error loading the contributor's documents."

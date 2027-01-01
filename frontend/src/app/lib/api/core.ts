@@ -8,8 +8,19 @@ if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
   throw new Error("Missing Supabase environment variables");
 }
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL;
+export const API_URL = process.env.NEXT_PUBLIC_API_URL;
 export const supabase = createClient();
+
+export async function getApiSession(options: { forceRefresh?: boolean; userId?: string } = {}) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session || (options.userId && session.user.id !== options.userId)) return null;
+
+  const expiresSoon = session.expires_at && session.expires_at * 1000 - Date.now() < 60_000;
+  if (!options.forceRefresh && !expiresSoon) return session;
+
+  const { data } = await supabase.auth.refreshSession();
+  return data.session?.user.id === session.user.id ? data.session : null;
+}
 
 export const api = axios.create({
   baseURL: API_URL,
@@ -40,13 +51,8 @@ api.interceptors.request.use(async (config) => {
     (config as any).__warmupTriggered = false;
   }
 
-  let { data: { session } } = await supabase.auth.getSession();
-  
-  if (session?.expires_at && (session.expires_at * 1000) - Date.now() < 60000) {
-    const { data } = await supabase.auth.refreshSession();
-    session = data.session;
-  }
-  
+  const session = await getApiSession();
+
   if (session?.access_token) {
     config.headers.Authorization = `Bearer ${session.access_token}`;
   }

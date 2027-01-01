@@ -7,8 +7,8 @@ import { RevizeMascot } from "@/components/brand/RevizeMascot";
  * Enforces the 32px (text-4xl) or 24px (text-3xl) Extrabold rule with tight tracking.
  */
 export const PageHeader = ({ title, description }: { title: string, description?: string }) => (
-  <div className="mb-8">
-    <h1 className="mb-1.5 text-4xl font-extrabold tracking-tight text-foreground">
+  <div className="mb-8 border-b border-border pb-6">
+    <h1 className="font-display mb-1.5 text-4xl font-normal tracking-[-0.02em] text-foreground">
       {title}
     </h1>
     {description && (
@@ -30,11 +30,10 @@ export const PageContainer = ({ children, className = "" }: { children: React.Re
 
 /** 
  * 3. Section Heading 
- * Enforces the 11px (text-xs) Bold rule with wide tracking (0.06em) for structural labels.
  */
 export const SectionHeading = ({ title, action }: { title: string; action?: React.ReactNode; }) => (
   <div className="mb-4 flex items-center justify-between gap-4">
-    <h2 className="text-xs font-bold tracking-[0.06em] text-muted uppercase">
+    <h2 className="text-sm font-medium text-muted">
       {title}
     </h2>
     {action && <div>{action}</div>}
@@ -47,7 +46,7 @@ export const CardGrid = ({ children, cols = "auto" }: { children: React.ReactNod
     "2": "grid grid-cols-1 sm:grid-cols-2 gap-4",
     "3": "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4",
     "4": "grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4",
-    "5": "grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4",
+    "5": "grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4",
   }[cols];
   return <div role="list" className={colClasses}>{children}</div>;
 };
@@ -67,10 +66,10 @@ export const EmptyState = ({
   icon?: LucideIcon;
   action?: React.ReactNode;
 }) => (
-  <div className="col-span-full flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-surface-hover/50 p-12 text-center">
-    {Icon ? <Icon className="mb-4 size-8 text-muted opacity-50" /> : <RevizeMascot state="default" decorative className="mb-4 size-16" />}
-    {title && <h3 className="text-lg font-extrabold tracking-tight text-foreground">{title}</h3>}
-    <p className={`${title ? "mt-1" : ""} max-w-md text-base font-medium text-muted`}>{message}</p>
+  <div className="col-span-full flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-surface p-12 text-center">
+    {Icon ? <Icon strokeWidth={1.5} className="mb-4 size-7 text-subtle" /> : <RevizeMascot state="default" decorative className="mb-4 size-16" />}
+    {title && <h3 className="text-lg font-medium text-foreground">{title}</h3>}
+    <p className={`${title ? "mt-1" : ""} max-w-md text-base text-muted`}>{message}</p>
     {action && <div className="mt-5 flex flex-wrap items-center justify-center gap-3">{action}</div>}
   </div>
 );
@@ -204,7 +203,7 @@ export const ProfileSkeleton = () => (
 
 export const CenteredSpinner = () => (
   <div className="col-span-full flex flex-col items-center justify-center gap-2 py-12">
-    <RevizeMascot state="thinking" decorative className="size-14 animate-pulse" />
-    <InlineSpinner className="text-primary" size={18} />
+    <RevizeMascot state="thinking" decorative className="size-14" />
+    <InlineSpinner className="text-muted" size={18} />
   </div>
 );

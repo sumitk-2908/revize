@@ -55,7 +55,12 @@ flowchart LR
 | Testing | Pytest, pytest-asyncio, pytest-mock, Playwright |
 | Quality and CI | ESLint 9, Prettier 3, GitHub Actions, Node.js 20 CI job, Python 3.11 CI job |
 
-No application AI integration was detected. The `OPENAI_API_KEY` setting in the Supabase Studio configuration is a stock/local Studio option, not an Academic Portal runtime dependency.
+Admins generate structured drafts with Groq or Sarvam AI in the inbox. The backend also accepts validated manual drafts through the existing admin API. Only the admin publication RPC can publish a version.
+
+The separate Triage & Index view requires AAL2 admin access. It reads page provenance and approved index generations, and compares same-subject titles and four-word text sequences locally. Optional classification uses the admin allowance. A database trigger validates the document revision, metadata and catalog, then settles the request in the same transaction as the suggestion. File and classification edits invalidate suggestions. Tags and duplicate matches are advisory. Moderation remains a separate human action.
+ The admin preview flags drafts based on sampled excerpts. Students read published content under existing database policies. Signed-in chat and Tutor Lab share approved-document retrieval, revision checks and student admission. Tutor Lab returns only references to excerpts sent to the selected provider. Feedback never updates course progress or curated content. A service-only RPC keeps generated short-answer prompts and rubrics available to their owner for 30 minutes. Learner answers and feedback are excluded from saved history. The verified history dependency binds the authenticated owner to service-only RPCs. Document replacement rotates the revision, immediately hiding prior chunks and sessions.
+
+The service-only `ai_transition` RPC serializes short ledger updates under a transaction advisory lock. Each actor and client UUID identifies one action. Dispatch moves the maximum attempt estimate from reserved to charged before HTTP. Known usage settles once. The generated draft and successful outcome commit together, so retries can recover the saved version. A separate best-effort usage log supplies list-price estimates and provider outcomes to the AAL2 admin report. Missing telemetry cannot release funds. See [provider configuration](ENV_VARS.md).
 
 ## Repository structure
 

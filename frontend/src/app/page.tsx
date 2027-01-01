@@ -10,6 +10,7 @@ export const metadata: Metadata = {
   },
   description: "Free notes, previous year questions, and study materials for 18+ engineering subjects. Crowd-sourced and peer-reviewed.",
   openGraph: {
+    images: ["/icon-512x512.png"],
     title: "Revize — Notes, PYQs & Study Materials for Engineering",
     description: "Free notes, previous year questions, and study materials for 18+ engineering subjects. Crowd-sourced and peer-reviewed.",
     url: "/",
@@ -35,7 +36,7 @@ export default async function Page() {
   const branches = await getCachedBranches();
 
   return (
-    <div className="mx-auto w-full max-w-6xl">
+    <div className="w-full">
       <Suspense fallback={<HomeSkeleton />}>
         <HomeClient
           initialSubjects={subjects}

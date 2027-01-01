@@ -1,4 +1,3 @@
-import { supabase } from "@/app/lib/api/core";
 import { getCachedSubjectBySlug, getCachedModules, getCachedModuleCounts, getCachedBranches } from "@/app/lib/api/cached-subjects";
 import { getYearLabel, normalizeSubjectTitle, normalizeTitle } from "@/app/lib/subject-config";
 import SubjectTabs from "@/components/subject/SubjectTabs";
@@ -11,12 +10,13 @@ import { notFound } from "next/navigation";
 export async function generateMetadata({ params }: { params: Promise<{ subjectSlug: string }> }): Promise<Metadata> {
   const { subjectSlug } = await params;
   const displayTitle = normalizeTitle(subjectSlug.replace(/-/g, " "));
-  const description = `Modules, notes, and previous year questions for ${displayTitle}.`;
+  const description = `Study resources and community discussions for ${displayTitle}.`;
 
   return {
     title: displayTitle,
     description: description,
     openGraph: {
+      images: ["/icon-512x512.png"],
       title: displayTitle,
       description: description,
       url: `/subject/${subjectSlug}`,
@@ -38,22 +38,18 @@ async function SubjectTabsFetcher({ subjectSlug }: { subjectSlug: string }) {
     notFound();
   }
 
-  let modules: any[] = [];
-  let moduleCounts: Record<number, number> = {};
-
-  if (dbSubject && !dbSubject.is_non_module) {
-    modules = await getCachedModules(dbSubject.id);
-    moduleCounts = await getCachedModuleCounts(dbSubject.name);
-  }
-
-  const branches = await getCachedBranches();
+  const [modules, moduleCounts, branches] = await Promise.all([
+    dbSubject.is_non_module ? [] : getCachedModules(dbSubject.id),
+    dbSubject.is_non_module ? {} : getCachedModuleCounts(dbSubject.name),
+    getCachedBranches(),
+  ]);
   const offerings = [...(dbSubject.subject_offerings || [])]
     .sort((a, b) => a.year - b.year || (a.branch_id ?? -1) - (b.branch_id ?? -1));
 
   return (
     <>
-      <div className="rounded-3xl border border-border bg-surface px-6 py-4 shadow-sm">
-        <h1 className="text-2xl font-extrabold tracking-tight sm:text-4xl">
+      <header className="border-b border-border pb-4">
+        <h1 className="font-display text-3xl font-normal tracking-[-0.02em] text-foreground sm:text-4xl">
           {normalizeSubjectTitle(dbSubject.name)}
         </h1>
         {offerings.length > 0 && (
@@ -61,14 +57,14 @@ async function SubjectTabsFetcher({ subjectSlug }: { subjectSlug: string }) {
             {offerings.map(o => (
               <span
                 key={`${o.branch_id ?? "all"}-${o.year}`}
-                className="rounded-full bg-surface-hover px-2.5 py-1 text-xs font-semibold text-muted"
+                className="rounded-md border border-border bg-surface-hover px-2 py-0.5 font-mono text-xs text-muted tabular-nums"
               >
                 {o.branch_id === null ? "All branches" : branches.find(b => b.id === o.branch_id)?.code || "Unknown"} · {getYearLabel(o.year)}
               </span>
             ))}
           </div>
         )}
-      </div>
+      </header>
       <SubjectTabs
         subjectDetails={{ ...dbSubject, is_non_module: dbSubject.is_non_module ?? false }}
         modules={modules}
@@ -83,7 +79,7 @@ export default async function SubjectPage({ params }: { params: Promise<{ subjec
   const { subjectSlug } = await params;
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-4 sm:space-y-6">
       <Breadcrumb />
 
       <ErrorBoundary

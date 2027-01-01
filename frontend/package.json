@@ -10,6 +10,8 @@
     "start": "next start",
     "lint": "eslint",
     "test:e2e": "playwright test",
+    "review:ui": "node tests/visual/review.mjs",
+    "test:chat": "playwright test -c playwright.chat.config.ts",
     "test:e2e:ui": "playwright test --ui",
     "test:e2e:report": "playwright show-report"
   },
@@ -35,6 +37,7 @@
     "embla-carousel-react": "^8.6.0",
     "framer-motion": "^12.42.2",
     "fuse.js": "^7.4.2",
+    "katex": "^0.19.6",
     "lucide-react": "^1.17.0",
     "next": "16.2.7",
     "next-themes": "^0.4.6",
@@ -42,7 +45,12 @@
     "react-dom": "19.2.4",
     "react-hook-form": "^7.77.0",
     "react-icons": "^5.6.0",
+    "react-markdown": "^10.1.0",
     "react-pdf": "^10.4.1",
+    "rehype-highlight": "^7.0.2",
+    "rehype-katex": "^7.0.1",
+    "remark-gfm": "^4.0.1",
+    "remark-math": "^6.0.0",
     "tailwind-merge": "^3.6.0",
     "zod": "^4.4.3"
   },
@@ -60,6 +68,7 @@
     "eslint-plugin-tailwindcss": "^4.0.6",
     "prettier": "^3.8.3",
     "prettier-plugin-tailwindcss": "^0.8.0",
+    "sharp": "^0.34.5",
     "tailwindcss": "^4",
     "typescript": "^5"
   }

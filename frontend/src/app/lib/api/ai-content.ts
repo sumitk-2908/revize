@@ -1,99 +1,73 @@
 import { api } from "./core";
-import type { DocumentAiContent } from "../document-types";
 
-export type AiContentKind = "summary" | "flashcards" | "quiz";
-
-export type AiContentDocument = {
-    id: number;
-    title: string;
-    status: string | null;
-    has_content_text: boolean;
+export type AiTriageSuggestion = {
+    suggested_subject: string | null;
+    suggested_module: number | null;
+    suggested_category: string | null;
+    suggested_tags: string[];
+    confidence: number;
+    reasoning: string;
+    model: string;
+    created_at: string;
+    sampled: boolean;
 };
 
-export type AiContentKindInfo = {
-    prompt: string;
-    schema: Record<string, unknown>;
-};
-
-export type AiContentResponse = {
-    document: AiContentDocument;
-    llm_configured: boolean;
-    versions: DocumentAiContent[];
-    kinds: Record<AiContentKind, AiContentKindInfo>;
-};
-
-export type AiContentMutationResponse = {
-    message: string;
-    version: DocumentAiContent;
+export type AiTriageStatus = {
+    enabled: boolean;
+    configured: boolean;
+    has_text: boolean;
+    partial: boolean;
+    pages_total: number | null;
+    pages_with_text: number | null;
+    unreadable_pages: number[] | null;
+    ocr_confidence: number | null;
+    index_status: "ready" | "pending" | "failed" | "unavailable" | "approval_required" | "missing_text";
+    source_current: boolean | null;
+    duplicates: { id: number; title: string; reasons: string[] }[];
+    suggestion: AiTriageSuggestion | null;
 };
 
 function rethrow(error: unknown, fallback: string): never {
-    const err = error as { response?: { data?: { detail?: string } } };
-    console.error("FastAPI AI content error:", err.response?.data || error);
-    throw new Error(err.response?.data?.detail || fallback);
+    const detail = (error as { response?: { data?: { detail?: unknown } } }).response?.data?.detail;
+    throw new Error(typeof detail === "string" ? detail : fallback);
 }
 
-export const getAiContent = async (documentId: number): Promise<AiContentResponse> => {
+const pending = new Map<string, string>();
+
+export const getAiTriageStatus = async (documentId: number, signal?: AbortSignal): Promise<AiTriageStatus> => {
     try {
-        const response = await api.get(`/api/v1/documents/${documentId}/ai-content`);
+        const response = await api.get(`/api/v1/documents/${documentId}/ai-content/triage`, { signal });
         return response.data;
     } catch (error: unknown) {
-        return rethrow(error, "Failed to load AI content.");
+        return rethrow(error, "Failed to load triage and index status.");
     }
 };
 
-export const generateAiContent = async (
-    documentId: number,
-    kind: AiContentKind,
-): Promise<AiContentMutationResponse> => {
+export const requestAiTriage = async (documentId: number): Promise<{ message: string }> => {
+    const key = `${documentId}:triage`;
+    const id = pending.get(key) ?? crypto.randomUUID();
+    pending.set(key, id);
     try {
-        const response = await api.post(`/api/v1/documents/${documentId}/ai-content/generate`, { kind });
-        return response.data;
-    } catch (error: unknown) {
-        return rethrow(error, "Failed to generate AI content.");
-    }
-};
-
-export const saveAiContentDraft = async (
-    documentId: number,
-    kind: AiContentKind,
-    payload: Record<string, unknown>,
-    model?: string,
-): Promise<AiContentMutationResponse> => {
-    try {
-        const response = await api.put(`/api/v1/documents/${documentId}/ai-content`, {
-            kind,
-            payload,
-            ...(model?.trim() ? { model: model.trim() } : {}),
+        const response = await api.post(`/api/v1/documents/${documentId}/ai-content/triage`, {
+            client_request_id: id,
         });
+        if (response.status === 202) {
+            return { message: "Triage is still in progress. Try again shortly." };
+        }
+        pending.delete(key);
         return response.data;
     } catch (error: unknown) {
-        return rethrow(error, "Failed to save AI content draft.");
+        const status = (error as { response?: { status?: number } }).response?.status;
+        if (status && (status < 500 || status === 502)) pending.delete(key);
+        return rethrow(error, "Failed to generate triage suggestions. Retry to check this request.");
     }
 };
 
-export const publishAiContent = async (
-    documentId: number,
-    kind: AiContentKind,
-    version: number,
-): Promise<AiContentMutationResponse> => {
+export const reextractAiContent = async (documentId: number): Promise<{ message: string }> => {
     try {
-        const response = await api.post(`/api/v1/documents/${documentId}/ai-content/publish`, { kind, version });
+        const response = await api.post(`/api/v1/documents/${documentId}/ai-content/re-extract`, {});
         return response.data;
     } catch (error: unknown) {
-        return rethrow(error, "Failed to publish AI content.");
-    }
-};
-
-export const deleteAiContentDraft = async (
-    documentId: number,
-    kind: AiContentKind,
-    version: number,
-) => {
-    try {
-        const response = await api.delete(`/api/v1/documents/${documentId}/ai-content/${version}`, { params: { kind } });
-        return response.data;
-    } catch (error: unknown) {
-        return rethrow(error, "Failed to delete AI content draft.");
+        return rethrow(error, "Failed to re-extract document text.");
     }
 };

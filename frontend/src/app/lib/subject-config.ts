@@ -29,6 +29,25 @@ const TITLE_ACRONYMS = new Set([
   "PYQ",
 ]);
 
+/** Canonical display labels for resource categories. */
+export const CATEGORY_LABELS: Record<string, string> = {
+  notes: "Notes",
+  pyq: "PYQ",
+  tutorial_sheet: "Tutorial Sheet",
+  syllabus: "Syllabus",
+};
+
+/** Format a resource category key into its canonical display label. */
+export function getCategoryLabel(category?: string | null) {
+  const label = category?.trim().replace(/_/g, " ").trim();
+  if (!label) return "Uncategorized";
+
+  const key = label.toLowerCase().replace(/\s+/g, "_");
+  return Object.hasOwn(CATEGORY_LABELS, key)
+    ? CATEGORY_LABELS[key]
+    : label.replace(/\b\w/g, (letter) => letter.toUpperCase());
+}
+
 /** Normalize user-facing subject, module, and resource titles. */
 export function normalizeTitle(value: string) {
   const trimmedValue = value.trim();
@@ -45,9 +64,9 @@ export function normalizeTitle(value: string) {
   });
 }
 
-/** Render subject names in the catalogue's canonical uppercase format. */
+/** Render subject names in the catalogue's canonical title-cased format. */
 export function normalizeSubjectTitle(value: string) {
-  return normalizeTitle(value).toUpperCase();
+  return normalizeTitle(value);
 }
 
 // Academic years a subject can be offered in, and that a student can belong to.

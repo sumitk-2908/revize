@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import Image from "next/image";
-import { Eye, Bookmark, Trash2, FileText, NotebookPen, FileQuestion, ListChecks, ThumbsUp, BookOpen, type LucideIcon } from "lucide-react";
-import { SUBJECT_UI_MAP, normalizeTitle } from "@/app/lib/subject-config";
+import * as DropdownMenu from "@radix-ui/react-dropdown-menu";
+import { Bookmark, MoreHorizontal, Trash2, FileText, NotebookPen, FileQuestion, ListChecks, ThumbsUp, BookOpen, type LucideIcon } from "lucide-react";
+import { getCategoryLabel, normalizeTitle } from "@/app/lib/subject-config";
 import type { DocumentWithAnalytics } from "@/app/lib/document-types";
 import { subjectSlug as generateSlug, documentPath } from "@/components/layout/utils";
 import { DiscoveryTooltip } from "@/components/ui/DiscoveryTooltip";
@@ -15,16 +16,6 @@ const CATEGORY_ICONS: Record<string, LucideIcon> = {
   tutorial_sheet: BookOpen,
   syllabus: ListChecks
 };
-
-const CATEGORY_LABELS: Record<string, string> = {
-  notes: "Notes",
-  pyq: "PYQ",
-  tutorial_sheet: "Tutorial Sheet",
-  syllabus: "Syllabus"
-};
-
-const getCategoryLabel = (category: string) =>
-  CATEGORY_LABELS[category] || category.replace(/_/g, " ").replace(/\b\w/g, (letter) => letter.toUpperCase());
 
 const getTimeAgo = (dateStr: string | null) => {
   if (!dateStr) return "recently";
@@ -69,154 +60,184 @@ export default function DocumentCard({
 }: DocumentCardProps) {
 
   const slug = subjectSlug || (doc.subject ? generateSlug(doc.subject) : "default");
-  const ui = SUBJECT_UI_MAP[slug] || SUBJECT_UI_MAP["default"];
-  const accentBorderColor = ui.border ? ui.border.replace('border-', 'border-l-') : 'border-l-muted';
-  const gradientWashClass = {
-    "border-primary": "bg-linear-to-br from-primary/5 via-surface to-primary/5",
-    "border-success": "bg-linear-to-br from-success/5 via-surface to-success/5",
-    "border-warning": "bg-linear-to-br from-warning/5 via-surface to-warning/5",
-    "border-destructive": "bg-linear-to-br from-destructive/5 via-surface to-destructive/5",
-    "border-sky-500": "bg-linear-to-br from-sky-500/5 via-surface to-sky-500/5",
-  }[ui.border as string] || "bg-linear-to-br from-primary/5 via-surface to-primary/5";
   const analyticsObj = Array.isArray(doc.document_analytics) ? doc.document_analytics[0] : doc.document_analytics;
   const viewCount = analyticsObj?.view_count ?? doc.view_count ?? 0;
   const upvoteCount = currentUpvoteCount !== undefined ? currentUpvoteCount : (analyticsObj?.upvotes || 0);
 
   const Icon = CATEGORY_ICONS[doc.category] || FileText;
-  const targetSubjectSlug = subjectSlug || (doc.subject ? generateSlug(doc.subject) : "default");
+  const targetSubjectSlug = subjectSlug || slug;
   // Module-less documents (syllabus, non-module subjects) sit directly under the
   // subject; the rest keep their /module-<n>/ segment.
   const docHref = documentPath(targetSubjectSlug, doc);
 
+  const metadataItems: string[] = [];
+  if (doc.page_count && doc.page_count > 0) {
+    metadataItems.push(`${doc.page_count} ${doc.page_count === 1 ? "page" : "pages"}`);
+  } else {
+    metadataItems.push(getFileLabel(doc.file_url));
+  }
+  if (doc.file_size && doc.file_size > 0) {
+    metadataItems.push(`${doc.file_size.toFixed(1)} MB`);
+  }
+  metadataItems.push(`${viewCount} ${viewCount === 1 ? "view" : "views"}`);
+  metadataItems.push(getTimeAgo(doc.created_at ?? null));
+
   const bookmarkButton = onToggleBookmark ? (
     <button
-      onClick={(e) => { e.preventDefault(); onToggleBookmark(doc.id); }}
-      className={`motion-hover motion-active absolute top-2 right-2 rounded-lg border p-1.5 shadow-sm backdrop-blur-md ${isBookmarked
-        ? "border-warning bg-warning text-white"
-        : "border-border/60 bg-background/70 text-warning hover:bg-warning/10"
+      type="button"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        onToggleBookmark(doc.id);
+      }}
+      className={`motion-hover motion-active flex size-7 items-center justify-center rounded-md border ${isBookmarked
+        ? "border-ribbon bg-ribbon text-ribbon-foreground"
+        : "border-border bg-surface text-subtle hover:border-border-strong hover:text-foreground"
         }`}
       aria-label={isBookmarked ? "Remove bookmark" : "Bookmark resource"}
     >
-      <Bookmark size={13} className={isBookmarked ? "fill-white text-white" : "text-warning"} />
+      <Bookmark size={13} strokeWidth={1.5} className={isBookmarked ? "fill-current" : ""} />
     </button>
   ) : null;
 
+  const adminOverflowMenu = isAdmin && onDelete ? (
+    <DropdownMenu.Root modal={false}>
+      <DropdownMenu.Trigger asChild>
+        <button
+          type="button"
+          aria-label={`More actions for ${normalizeTitle(doc.title)}`}
+          className="motion-hover motion-active flex size-7 items-center justify-center rounded-md border border-border bg-surface text-subtle hover:border-border-strong hover:text-foreground"
+        >
+          <MoreHorizontal size={14} strokeWidth={1.5} aria-hidden="true" />
+        </button>
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content
+          align="end"
+          sideOffset={6}
+          className="motion-dropdown z-50 min-w-[160px] rounded-xl border border-border bg-surface p-1 shadow-[0_8px_24px_rgba(17,17,19,0.08)] dark:shadow-none"
+        >
+          <DropdownMenu.Item
+            onSelect={() => onDelete(doc.id)}
+            className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-2 text-sm font-medium text-destructive outline-none hover:bg-destructive/10 data-[highlighted]:bg-destructive/10"
+          >
+            <Trash2 size={14} strokeWidth={1.5} aria-hidden="true" />
+            <span>Delete document</span>
+          </DropdownMenu.Item>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Root>
+  ) : null;
+
   return (
-    <article className={`group flex flex-col rounded-2xl border border-l-[3px] ${accentBorderColor} ${gradientWashClass} p-4 shadow-sm transition duration-150 hover:-translate-y-1 hover:shadow-md sm:p-5 ${isSuggestion
-      ? "border-amber-500/20 hover:border-amber-500/40 hover:border-y-amber-500/40 dark:hover:border-indigo-500"
-      : isBookmarked
-        ? "border-warning/20 hover:border-warning/40 hover:border-y-warning/40"
-        : "border-border hover:border-y-border hover:border-r-border"
-      }`}>
-
-      {isSuggestion && badgeText && (
-        <span className="mb-3 self-start rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-600 dark:bg-amber-900/40 dark:text-amber-400">
-          {badgeText}
-        </span>
-      )}
-
-      {/* Thumbnail with category badge (top-left) and bookmark button (top-right) */}
-      <div className="relative mb-3 flex h-24 w-full items-center justify-center overflow-hidden rounded-xl bg-background sm:mb-4 sm:h-32">
+    <article className="group motion-hover flex flex-col rounded-xl border border-border bg-surface shadow-[0_1px_2px_rgba(17,17,19,0.03)] hover:border-border-strong dark:shadow-none">
+      <div className="relative flex h-48 w-full shrink-0 items-center justify-center overflow-hidden rounded-t-xl bg-surface-hover">
         {doc.thumbnail_url ? (
-          <Image src={doc.thumbnail_url} alt={`${doc.title} thumbnail`} fill sizes="(max-width: 768px) 100vw, 33vw" className="motion-hover size-full object-cover object-top opacity-90 group-hover:opacity-100" />
+          <Image
+            src={doc.thumbnail_url}
+            alt={`${doc.title} thumbnail`}
+            fill
+            sizes="(max-width: 768px) 100vw, 33vw"
+            className="motion-hover h-full w-full object-cover object-top opacity-95 group-hover:opacity-100 dark:brightness-[0.88] dark:contrast-[1.04]"
+          />
         ) : (
-          <div className="flex flex-col items-center gap-2 text-muted">
-            <Icon size={32} className="opacity-50" />
+          <div className="flex flex-col items-center gap-2 text-subtle">
+            <Icon size={26} strokeWidth={1.5} aria-hidden="true" />
           </div>
-        )}
-        {/* Category Badge: top-left */}
-        <span className="absolute top-2 left-2 rounded-md bg-foreground/80 px-2 py-1 text-xs font-extrabold text-background shadow-sm backdrop-blur-md">
-          {getCategoryLabel(doc.category)}
-        </span>
-        {/* Bookmark Button: top-right */}
-        {showBookmarkTooltip && bookmarkButton ? (
-          <DiscoveryTooltip featureKey="bookmark_button" text="Save this document for later" side="left" align="center">
-            {bookmarkButton}
-          </DiscoveryTooltip>
-        ) : (
-          bookmarkButton
         )}
       </div>
 
-      <div className="flex flex-1 flex-col">
-        <div className="flex items-start gap-3">
-          {/* Card Title */}
-          <h3 className="line-clamp-2 min-h-[2.25rem] min-w-0 flex-1 text-xl leading-tight font-medium tracking-tight text-foreground sm:min-h-[2.5rem]">
-            {normalizeTitle(doc.title)}
-          </h3>
-          {/* File type chip: top-right of the card details, clear of the bookmark overlay. */}
-          <span className="shrink-0 rounded-md border border-border/60 bg-background/70 px-2 py-1 text-[10px] font-bold tracking-wide text-muted shadow-sm backdrop-blur-md">
-            {getFileLabel(doc.file_url)}
+      <div className="flex flex-1 flex-col px-4 pt-3">
+        {isSuggestion && badgeText && (
+          <span className="mb-3 self-start rounded-md border border-border bg-surface-hover px-2 py-0.5 text-xs font-medium text-muted">
+            {badgeText}
           </span>
+        )}
+        {/* Category badge, file type chip, bookmark, and separated admin overflow menu */}
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <span className="rounded-md border border-border bg-surface-hover px-2 py-0.5 text-xs font-medium text-foreground">
+              {getCategoryLabel(doc.category)}
+            </span>
+            <span className="shrink-0 rounded-md border border-border bg-background px-1.5 py-0.5 font-mono text-xs text-subtle">
+              {getFileLabel(doc.file_url)}
+            </span>
+          </div>
+          {(bookmarkButton || adminOverflowMenu) && (
+            <div className="flex shrink-0 items-center gap-1">
+              {showBookmarkTooltip && bookmarkButton ? (
+                <DiscoveryTooltip featureKey="bookmark_button" text="Save this document for later" side="left" align="center">
+                  {bookmarkButton}
+                </DiscoveryTooltip>
+              ) : (
+                bookmarkButton
+              )}
+              {adminOverflowMenu}
+            </div>
+          )}
         </div>
+
+        {/* Card Title */}
+        <h3 className="line-clamp-2 min-w-0 text-xl leading-snug font-medium text-foreground">
+          {normalizeTitle(doc.title)}
+        </h3>
 
         <div className="mt-1 flex items-center gap-1.5">
           {doc.uploaded_by && doc.uploader_name ? (
             <Link
               href={`/contributor/${doc.uploaded_by}`}
-              className="truncate text-xs font-bold tracking-wider text-primary uppercase hover:underline"
+              className="truncate text-sm text-muted hover:text-foreground hover:underline"
               onClick={(e) => e.stopPropagation()}
             >
               {doc.uploader_name}
             </Link>
           ) : (
-            <span className="truncate text-xs font-bold tracking-wider text-primary uppercase">
-              {doc.uploader_name || 'Anonymous'}
+            <span className="truncate text-sm text-muted">
+              {doc.uploader_name || "Anonymous"}
             </span>
           )}
         </div>
 
         {/* Metadata */}
-        <div className="mt-2 flex flex-wrap items-center gap-1.5 text-sm font-medium text-muted tabular-nums">
-          <span>{doc.page_count ? `${doc.page_count} pgs` : getFileLabel(doc.file_url)}</span>
-          <span>·</span>
-          <span>{doc.file_size ? `${doc.file_size.toFixed(1)} MB` : 'N/A'}</span>
-          <span>·</span>
-          <span>{getTimeAgo(doc.created_at ?? null)}</span>
+        <div className="mt-2 flex flex-wrap items-center gap-1.5 font-mono text-xs text-subtle tabular-nums">
+          {metadataItems.map((item, idx) => (
+            <span key={`${item}-${idx}`} className="inline-flex items-center gap-1.5">
+              {idx > 0 && <span aria-hidden="true">·</span>}
+              <span>{item}</span>
+            </span>
+          ))}
         </div>
-        {/* Page 1 is not a position worth resuming to, and a document read to
-            its last page has nothing left to resume. Compared numerically so a
-            missing page_count cannot leak a bare 0 into the markup. */}
         {showReadingProgress && (doc.last_page ?? 0) > 1 && (doc.last_page ?? 0) < (doc.page_count ?? 0) && (
-          <p className="mt-2 text-xs font-bold text-primary tabular-nums">Resume at page {doc.last_page}</p>
+          <p className="mt-2 font-mono text-xs font-medium text-ribbon-text tabular-nums">Resume at page {doc.last_page}</p>
         )}
       </div>
 
-      {/* Bottom action row: view and upvote counts. Downloads are available in fullscreen mode only. */}
-      <div className="mt-3 flex items-center gap-2 border-t border-border pt-3 sm:mt-4 sm:pt-4">
+      {/* Bottom action row */}
+      <div className="mx-4 mt-3 mb-4 flex items-center gap-2 border-t border-border pt-3">
         <Link
           href={docHref}
-          aria-label={`View ${doc.title}, ${viewCount} view${viewCount !== 1 ? "s" : ""}`}
-          className="motion-hover motion-active inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-transparent bg-primary py-2 text-sm font-bold text-primary-foreground hover:opacity-90"
+          aria-label={`Open ${normalizeTitle(doc.title)}`}
+          className="motion-hover motion-active inline-flex h-8 flex-1 items-center justify-center rounded-lg bg-primary text-sm font-medium text-primary-foreground hover:opacity-90"
         >
-          <Eye size={13} aria-hidden="true" /> {viewCount}
+          Open
         </Link>
 
         {onToggleUpvote ? (
           <button
+            type="button"
             onClick={() => onToggleUpvote(doc.id)}
             aria-label={`${isUpvoted ? "Remove upvote from" : "Upvote"} ${doc.title}, ${upvoteCount} upvote${upvoteCount !== 1 ? "s" : ""}`}
             aria-pressed={isUpvoted}
-            className={`motion-hover motion-active flex items-center gap-1.5 rounded-xl border px-3 py-2 text-sm font-bold ${isUpvoted ? "border-success bg-success/10 text-success hover:bg-success/20" : "border-border text-muted hover:border-success/50 hover:text-success"}`}
+            className={`motion-hover motion-active flex h-8 items-center gap-1.5 rounded-lg border px-2.5 font-mono text-xs font-medium tabular-nums ${isUpvoted ? "border-foreground bg-accent text-foreground" : "border-border text-muted hover:border-border-strong hover:text-foreground"}`}
           >
-            <ThumbsUp size={14} aria-hidden="true" className={isUpvoted ? "fill-success" : ""} />
+            <ThumbsUp size={13} strokeWidth={1.5} aria-hidden="true" className={isUpvoted ? "fill-current" : ""} />
             {upvoteCount}
           </button>
         ) : (
-          <span className="inline-flex items-center gap-1.5 px-2 text-sm font-medium text-muted tabular-nums" aria-label={`${upvoteCount} upvote${upvoteCount !== 1 ? "s" : ""}`}>
-            <ThumbsUp size={14} aria-hidden="true" />
+          <span className="inline-flex items-center gap-1.5 px-2 font-mono text-xs text-subtle tabular-nums" aria-label={`${upvoteCount} upvote${upvoteCount !== 1 ? "s" : ""}`}>
+            <ThumbsUp size={13} strokeWidth={1.5} aria-hidden="true" />
             {upvoteCount}
           </span>
-        )}
-
-        {isAdmin && onDelete && (
-          <button
-            aria-label={`Delete ${doc.title}`}
-            onClick={() => onDelete(doc.id)}
-            className="motion-hover motion-active rounded-xl border border-destructive/30 p-2 text-destructive hover:bg-destructive/10"
-          >
-            <Trash2 size={14} aria-hidden="true" />
-          </button>
         )}
       </div>
     </article>

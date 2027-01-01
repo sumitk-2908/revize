@@ -2,136 +2,134 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/app/lib/api/core";
-import { BarChart2, FileText, Download, ShieldAlert, CheckCircle, ArrowLeft } from "lucide-react";
+import { FileText, Download, ShieldAlert, CheckCircle, ArrowLeft } from "lucide-react";
 import Link from "next/link";
+import { z } from "zod";
 import { InlineSpinner } from "@/components/layout/SharedLayouts";
 import ErrorBoundary from "@/components/ui/ErrorBoundary";
+import AiUsagePanel from "./AiUsagePanel";
+
+const analyticsStats = z.object({
+  totalDocs: z.number(),
+  approvedDocs: z.number(),
+  pendingDocs: z.number(),
+  rejectedDocs: z.number(),
+  totalDownloads: z.number(),
+  totalViews: z.number(),
+  totalFlags: z.number(),
+});
 
 function AdminAnalyticsContent() {
-  const [loading, setLoading] = useState(true);
-  const [stats, setStats] = useState({
-    totalDocs: 0,
-    approvedDocs: 0,
-    pendingDocs: 0,
-    rejectedDocs: 0,
-    totalDownloads: 0,
-    totalViews: 0,
-    totalFlags: 0,
-  });
+  const [stats, setStats] = useState<z.infer<typeof analyticsStats> | null>();
 
   useEffect(() => {
-    const fetchAnalytics = async () => {
-      setLoading(true);
-
-      const { data, error } = await supabase.rpc("get_admin_analytics_stats");
-
-      if (!error && data) {
-        setStats(data as any);
-      } else {
-        console.error("Error fetching analytics stats:", error);
+    const controller = new AbortController();
+    async function fetchAnalytics() {
+      try {
+        const { data, error } = await supabase.rpc("get_admin_analytics_stats").abortSignal(controller.signal);
+        const parsed = analyticsStats.safeParse(data);
+        if (!controller.signal.aborted) {
+          setStats(!error && parsed.success ? parsed.data : null);
+        }
+      } catch {
+        if (!controller.signal.aborted) setStats(null);
       }
-
-      setLoading(false);
-    };
-
-    fetchAnalytics();
+    }
+    void fetchAnalytics();
+    return () => controller.abort();
   }, []);
 
-  if (loading) {
-    return (
-      <div className="flex min-h-[50vh] items-center justify-center">
-        <InlineSpinner label="Loading analytics..." size={24} />
-      </div>
-    );
-  }
-
   return (
-    <main className="animate-fade-up mx-auto w-full max-w-6xl space-y-6 pb-12">
-      <div className="flex items-center justify-between">
-        <Link href="/subject/admin/inbox" className="motion-hover inline-flex items-center gap-2 text-xs font-semibold text-muted hover:text-primary">
-          <ArrowLeft size={14} /> Back to Inbox
+    <div className="animate-fade-up mx-auto w-full max-w-6xl space-y-6 pb-12">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <Link href="/subject/admin/inbox" className="motion-hover inline-flex items-center gap-2 text-xs font-medium text-muted hover:text-foreground">
+          <ArrowLeft size={14} strokeWidth={1.5} aria-hidden="true" /> Back to inbox
         </Link>
-        <Link href="/subject/admin/subjects" className="motion-hover inline-flex items-center gap-2 rounded-xl bg-primary/10 px-4 py-2 text-xs font-bold text-primary hover:bg-primary/20">
-          Manage Content
+        <Link href="/subject/admin/subjects" className="motion-hover inline-flex items-center gap-2 rounded-lg border border-border bg-surface px-3.5 py-2 text-xs font-medium text-foreground hover:bg-surface-hover">
+          Manage content
         </Link>
       </div>
 
-      <section className="premium-transition flex items-center gap-4 rounded-3xl border border-primary/20 bg-primary/5 p-6">
-        <div className="premium-transition flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-          <BarChart2 size={24} />
-        </div>
-        <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-foreground">Analytics Dashboard</h1>
-          <p className="mt-0.5 text-xs font-semibold tracking-wider text-primary">
-            Platform-wide metrics and content health.
-          </p>
-        </div>
-      </section>
+      <header className="border-b border-border pb-5">
+        <h1 className="font-display text-3xl font-normal tracking-[-0.02em] text-foreground sm:text-4xl">Analytics dashboard</h1>
+        <p className="mt-1 text-sm text-muted sm:text-base">Platform-wide metrics and content health.</p>
+      </header>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
-          <div className="flex items-center gap-3 text-muted">
-            <FileText size={20} />
-            <span className="text-sm font-bold">Total Documents</span>
+      {stats ? <ContentMetrics stats={stats} /> : (
+        <div className="rounded-2xl border border-border bg-surface p-6">
+          {stats === undefined
+            ? <InlineSpinner label="Loading content analytics..." size={24} />
+            : <p role="status" className="font-semibold">Content analytics are unavailable.</p>}
+        </div>
+      )}
+      <AiUsagePanel />
+    </div>
+  );
+}
+
+function ContentMetrics({ stats }: { stats: z.infer<typeof analyticsStats> }) {
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <div className="rounded-xl border border-border bg-surface p-4 sm:p-5">
+          <div className="flex items-center gap-2 text-muted">
+            <FileText size={16} strokeWidth={1.5} aria-hidden="true" />
+            <span className="text-xs font-medium sm:text-sm">Total documents</span>
           </div>
-          <p className="mt-4 text-3xl font-extrabold text-foreground">{stats.totalDocs}</p>
+          <p className="mt-3 text-2xl font-medium tracking-[-0.02em] text-foreground tabular-nums sm:text-3xl">{stats.totalDocs}</p>
         </div>
         
-        <div className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
-          <div className="flex items-center gap-3 text-success">
-            <CheckCircle size={20} />
-            <span className="text-sm font-bold">Approved</span>
+        <div className="rounded-xl border border-border bg-surface p-4 sm:p-5">
+          <div className="flex items-center gap-2 text-success">
+            <CheckCircle size={16} strokeWidth={1.5} aria-hidden="true" />
+            <span className="text-xs font-medium sm:text-sm">Approved</span>
           </div>
-          <p className="mt-4 text-3xl font-extrabold text-foreground">{stats.approvedDocs}</p>
+          <p className="mt-3 text-2xl font-medium tracking-[-0.02em] text-foreground tabular-nums sm:text-3xl">{stats.approvedDocs}</p>
         </div>
         
-        <div className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
-          <div className="flex items-center gap-3 text-warning">
-            <ShieldAlert size={20} />
-            <span className="text-sm font-bold">Pending Review</span>
+        <div className="rounded-xl border border-border bg-surface p-4 sm:p-5">
+          <div className="flex items-center gap-2 text-warning">
+            <ShieldAlert size={16} strokeWidth={1.5} aria-hidden="true" />
+            <span className="text-xs font-medium sm:text-sm">Pending review</span>
           </div>
-          <p className="mt-4 text-3xl font-extrabold text-foreground">{stats.pendingDocs}</p>
+          <p className="mt-3 text-2xl font-medium tracking-[-0.02em] text-foreground tabular-nums sm:text-3xl">{stats.pendingDocs}</p>
         </div>
         
-        <div className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
-          <div className="flex items-center gap-3 text-primary">
-            <Download size={20} />
-            <span className="text-sm font-bold">Total Downloads</span>
+        <div className="rounded-xl border border-border bg-surface p-4 sm:p-5">
+          <div className="flex items-center gap-2 text-foreground">
+            <Download size={16} strokeWidth={1.5} aria-hidden="true" />
+            <span className="text-xs font-medium sm:text-sm">Total downloads</span>
           </div>
-          <p className="mt-4 text-3xl font-extrabold text-foreground">{stats.totalDownloads}</p>
+          <p className="mt-3 text-2xl font-medium tracking-[-0.02em] text-foreground tabular-nums sm:text-3xl">{stats.totalDownloads}</p>
         </div>
       </div>
       
-      <div className="mt-8 grid gap-4 sm:grid-cols-2">
-         <div className="rounded-2xl border border-border bg-surface p-6 shadow-sm">
-           <h3 className="text-lg font-bold text-foreground">Content Engagement</h3>
-           <div className="mt-4 space-y-4">
+      <div className="mt-6 grid gap-3 sm:grid-cols-2 sm:gap-4">
+         <div className="rounded-xl border border-border bg-surface p-5">
+           <h3 className="text-sm font-medium text-foreground">Content engagement</h3>
+           <div className="mt-4 space-y-3">
              <div className="flex items-center justify-between border-b border-border pb-2">
-               <span className="text-sm text-muted">Total Views</span>
-               <span className="font-bold text-foreground">{stats.totalViews}</span>
-             </div>
-             <div className="flex items-center justify-between border-b border-border pb-2">
-               <span className="text-sm text-muted">Total Downloads</span>
-               <span className="font-bold text-foreground">{stats.totalDownloads}</span>
+               <span className="text-sm text-muted">Total views</span>
+               <span className="font-medium text-foreground tabular-nums">{stats.totalViews}</span>
              </div>
            </div>
          </div>
          
-         <div className="rounded-2xl border border-destructive/20 bg-surface p-6 shadow-sm">
-           <h3 className="text-lg font-bold text-foreground">Moderation Health</h3>
-           <div className="mt-4 space-y-4">
+         <div className="rounded-xl border border-destructive/20 bg-surface p-5">
+           <h3 className="text-sm font-medium text-foreground">Moderation health</h3>
+           <div className="mt-4 space-y-3">
              <div className="flex items-center justify-between border-b border-border pb-2">
-               <span className="text-sm text-muted">Total Flags</span>
-               <span className="font-bold text-destructive">{stats.totalFlags}</span>
+               <span className="text-sm text-muted">Total flags</span>
+               <span className="font-medium text-destructive tabular-nums">{stats.totalFlags}</span>
              </div>
              <div className="flex items-center justify-between border-b border-border pb-2">
-               <span className="text-sm text-muted">Rejected Documents</span>
-               <span className="font-bold text-foreground">{stats.rejectedDocs}</span>
+               <span className="text-sm text-muted">Rejected documents</span>
+               <span className="font-medium text-foreground tabular-nums">{stats.rejectedDocs}</span>
              </div>
            </div>
          </div>
       </div>
-    </main>
+    </>
   );
 }
 

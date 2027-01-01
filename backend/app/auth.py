@@ -1,3 +1,4 @@
+import asyncio
 from fastapi import Request, HTTPException, Depends
 from supabase import create_client, Client
 import httpx
@@ -18,11 +19,16 @@ async def verify_token(request: Request):
     
     token = auth_header.split(" ")[1]
 
-    async with httpx.AsyncClient() as client:
-        response = await client.get(
-            f"{SUPABASE_URL}/auth/v1/user",
-            headers={"apikey": SUPABASE_KEY, "Authorization": f"Bearer {token}"}
-        )
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.get(
+                f"{SUPABASE_URL}/auth/v1/user",
+                headers={"apikey": SUPABASE_KEY, "Authorization": f"Bearer {token}"}
+            )
+    except httpx.RequestError:
+        raise HTTPException(503, "Authentication unavailable.") from None
+    if response.status_code >= 500:
+        raise HTTPException(503, "Authentication unavailable.")
     
     if response.status_code != 200:
         raise HTTPException(status_code=401, detail="Could not validate credentials")
@@ -64,8 +70,8 @@ def assert_aal2(user: dict) -> None:
             )
     except HTTPException:
         raise
-    except Exception as e:
-        print(f"Token validation failed: {e}")
+    except Exception:
+        # Token parser messages may include credentials.
         raise HTTPException(status_code=401, detail="Invalid or tampered token")
 
 
@@ -77,14 +83,15 @@ async def verify_admin(user: dict = Depends(verify_token)):
 
     # 1. Check if user belongs to the admins table
     try:
-        db_response = supabase.table("admins").select("id").eq("user_id", user_id).execute()
+        db_response = await asyncio.to_thread(
+            lambda: supabase.table("admins").select("id").eq("user_id", user_id).execute()
+        )
         if not db_response.data:
             raise HTTPException(status_code=403, detail="Access Denied: Not authorized as an administrator.")
     except HTTPException:
         raise
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
+    except Exception:
+        # Avoid recording database exceptions with user identifiers.
         raise HTTPException(status_code=500, detail="Authorization check failed due to an internal error.")
 
     # 2. STRICT AAL2 (MFA) VERIFICATION

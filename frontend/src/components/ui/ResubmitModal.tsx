@@ -27,7 +27,7 @@ type DocumentData = {
   file_url?: string;
   page_count?: number | null;
   thumbnail_url?: string | null;
-  uploaded_by?: string;
+  uploaded_by?: string | null;
   uploader_name?: string | null;
   rejection_reason?: string | null;
 };

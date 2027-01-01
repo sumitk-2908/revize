@@ -12,7 +12,6 @@ export default function ProfileStats({
     { label: "Subjects", value: stats.subjects.toString() },
     { label: "Bookmarks", value: stats.bookmarks.toString() },
     { label: "Contributions", value: stats.uploads.toString() },
-    // FIX: Replaced the hardcoded "—" with the live download value
     {
       label: "Downloads",
       value: stats.downloads !== undefined ? stats.downloads.toString() : "0",
@@ -21,15 +20,15 @@ export default function ProfileStats({
 
   return (
     <div className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
-      {displayStats.map((stat, idx) => (
+      {displayStats.map((stat) => (
         <div
-          key={idx}
-          className="rounded-2xl border border-border bg-surface p-4 text-center"
+          key={stat.label}
+          className="rounded-xl border border-border bg-surface p-4"
         >
-          <div className="text-2xl font-extrabold text-foreground">
+          <div className="text-3xl font-medium tracking-[-0.02em] text-foreground tabular-nums">
             {stat.value}
           </div>
-          <div className="mt-1 text-xs font-bold tracking-wider text-muted uppercase">
+          <div className="mt-1 text-xs text-subtle">
             {stat.label}
           </div>
         </div>

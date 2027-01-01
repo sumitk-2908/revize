@@ -3,16 +3,19 @@
 import { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { User, Settings, LogOut } from "lucide-react";
+import { getUserInitials } from "@/components/layout/utils";
 
 interface ProfileDropdownProps {
   userName: string;
   userEmail: string;
+  isAdmin?: boolean;
   onLogout: () => void;
 }
 
 export default function ProfileDropdown({
   userName,
   userEmail,
+  isAdmin = false,
   onLogout,
 }: ProfileDropdownProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -20,7 +23,7 @@ export default function ProfileDropdown({
   const dropdownRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
 
-  const initials = userName === "Student" ? "ST" : (userName.substring(0, 2).toUpperCase() || "ST");
+  const initials = getUserInitials(userName, isAdmin);
 
   // Handle dropdown outside click & keyboard navigation
   useEffect(() => {

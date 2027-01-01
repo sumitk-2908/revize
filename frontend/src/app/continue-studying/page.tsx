@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useMemo } from "react";
 import { supabase } from "../lib/api/core";
 import { trackDocumentStat, getTrendingDocuments } from "../lib/api/analytics";
 import { getSuggestedNextSteps } from "../lib/api/profile";
 import { ensureDownloadAuth, requestAuthPrompt } from "../lib/auth-prompts";
+import { manageOfflineFile } from "../lib/offline-manager";
 import { recordStudentDownload, requestUploadPrompt, shouldShowContributionPrompt, dismissContributionPrompt } from "../lib/student-prompts";
-import { Clock, Sparkles, NotebookPen, FileQuestion, ListChecks, BookOpen } from "lucide-react";
+import { Clock } from "lucide-react";
 import Link from "next/link";
 import { DocumentGridSkeleton } from "@/components/layout/SharedLayouts";
 import DocumentCard from "@/components/ui/DocumentCard";
@@ -15,6 +16,7 @@ import { DocumentWithAnalytics } from "@/app/lib/document-types";
 import { buildDownloadHref } from "@/app/lib/file-types";
 import { useRecentStudyHistory } from "@/app/hooks/useStudyHistory";
 import { useProfilePreferences } from "@/app/hooks/useProfile";
+import { useBookmarks, useToggleBookmarkMutation } from "@/app/hooks/useBookmarks";
 import { useQuery } from '@tanstack/react-query';
 import { User } from "@supabase/supabase-js";
 
@@ -39,6 +41,9 @@ function ContinueStudyingContent() {
 
   const { data: history = [], isLoading: loadingHistory } = useRecentStudyHistory(user?.id);
   const { data: profile = null } = useProfilePreferences(user?.id);
+  const { data: bookmarkedDocs } = useBookmarks(user?.id);
+  const bookmarks = useMemo(() => bookmarkedDocs?.map((d: any) => d.id) || [], [bookmarkedDocs]);
+  const toggleBookmarkMutation = useToggleBookmarkMutation();
   const { data: trending = [] } = useQuery({
     queryKey: ['trendingDocuments'],
     queryFn: getTrendingDocuments,
@@ -158,6 +163,22 @@ function ContinueStudyingContent() {
     };
   }, [user, isAuthLoading, loading, history, profile, trending]);
 
+  const handleToggleBookmark = (doc: DocumentWithAnalytics) => {
+    if (!user?.id) {
+      requestAuthPrompt("bookmark");
+      return;
+    }
+
+    const isBookmarked = bookmarks.includes(doc.id);
+    if (isBookmarked) {
+      if (doc.file_url) manageOfflineFile(doc.file_url, "REMOVE_PDF").catch(console.error);
+    } else {
+      if (doc.file_url) manageOfflineFile(doc.file_url, "CACHE_PDF").catch(console.error);
+    }
+
+    toggleBookmarkMutation.mutate({ userId: user.id, documentId: doc.id, isAdding: !isBookmarked, doc });
+  };
+
   const handleDownload = async (e: React.MouseEvent, doc: any) => {
     e.preventDefault();
     if (!(await ensureDownloadAuth())) return;
@@ -189,44 +210,43 @@ function ContinueStudyingContent() {
 
       {/* HISTORY SECTION */}
       <section className="space-y-6">
-        <div className="flex items-center gap-4 rounded-3xl border border-indigo-500/20 bg-indigo-500/5 p-6 shadow-sm">
-          <div className="flex size-12 items-center justify-center rounded-xl bg-indigo-500 text-white"><Clock size={24} /></div>
-          <div>
-            <h1 className="text-xl font-extrabold sm:text-3xl">Continue Studying</h1>
-            <p className="mt-1 text-xs text-indigo-700 dark:text-indigo-400">Jump back into your recent materials</p>
-          </div>
-        </div>
+        <header className="border-b border-border pb-5">
+          <h1 className="font-display text-4xl font-normal tracking-[-0.02em] text-foreground">Continue studying</h1>
+          <p className="mt-1 text-base text-muted">Pick up from your recent files and reading positions</p>
+        </header>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {loading ? (
             <div className="col-span-full"><DocumentGridSkeleton count={6} /></div>
           ) : isSignedOut ? (
-            <div className="col-span-full rounded-2xl border border-dashed border-indigo-500/30 bg-indigo-500/5 p-8 text-center">
-              <p className="mx-auto max-w-md text-sm leading-6 font-medium text-muted">
-                Sign in to pick up where you left off and get study suggestions based on your recent materials.
+            <div className="col-span-full rounded-xl border border-dashed border-border bg-surface p-8 text-center">
+              <p className="mx-auto max-w-md text-sm leading-relaxed text-muted">
+                Sign in to resume where you left off and see suggestions from your recent subjects.
               </p>
-              <button onClick={() => requestAuthPrompt("continueStudying")} className="motion-hover motion-active mt-4 rounded-xl bg-indigo-500 px-4 py-2 text-sm font-bold text-white hover:opacity-90">
-                Continue Studying
+              <button onClick={() => requestAuthPrompt("continueStudying")} className="motion-hover motion-active mt-4 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">
+                Sign in
               </button>
             </div>
           ) : safeDocuments.map(doc => (
             <DocumentCard
               key={`hist-${doc.id}`}
               doc={doc}
+              isBookmarked={bookmarks.includes(doc.id)}
               onDownload={handleDownload}
+              onToggleBookmark={() => handleToggleBookmark(doc)}
               isDownloading={downloadingIds.includes(doc.id)}
               showReadingProgress
             />
           ))}
 
           {safeDocuments.length === 0 && !loading && !isSignedOut && (
-            <div className="col-span-full rounded-2xl border border-dashed border-indigo-500/30 bg-indigo-500/5 p-8 text-center">
-              <h2 className="text-lg font-extrabold tracking-tight text-foreground">Start your study trail</h2>
-              <p className="mx-auto mt-1 max-w-md text-sm leading-6 font-medium text-muted">
-                Open any resource and it will show up here when you return.
+            <div className="col-span-full rounded-xl border border-dashed border-border bg-surface p-8 text-center">
+              <h2 className="text-lg font-medium text-foreground">No reading history yet</h2>
+              <p className="mx-auto mt-1 max-w-md text-sm text-muted">
+                Open any resource and it will appear here when you return.
               </p>
-              <Link href="/recent-uploads" className="motion-hover motion-active mt-4 inline-flex rounded-xl bg-indigo-500 px-4 py-2 text-sm font-bold text-white hover:opacity-90">
-                Start Studying
+              <Link href="/recent-uploads" className="motion-hover motion-active mt-4 inline-flex rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">
+                Browse recent uploads
               </Link>
             </div>
           )}
@@ -234,23 +254,23 @@ function ContinueStudyingContent() {
       </section>
 
       {showContributionPrompt && !isSignedOut && (
-        <section className="flex flex-col gap-4 rounded-2xl border border-primary/20 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <section className="flex flex-col gap-3 rounded-xl border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
-            <p className="text-sm font-extrabold tracking-tight text-foreground">These resources helped you.</p>
-            <p className="mt-1 text-sm leading-6 font-medium text-muted">Consider uploading your own notes to help future students.</p>
+            <p className="text-sm font-medium text-foreground">Share notes that helped you</p>
+            <p className="mt-0.5 text-sm text-muted">Upload material for subjects your classmates need.</p>
           </div>
           <div className="flex shrink-0 gap-2">
-            <button onClick={requestUploadPrompt} className="motion-hover motion-active rounded-xl bg-primary px-4 py-2 text-sm font-bold text-primary-foreground hover:opacity-90">
-              Upload Notes
+            <button onClick={requestUploadPrompt} className="motion-hover motion-active rounded-lg bg-primary px-3.5 py-2 text-sm font-medium text-primary-foreground hover:opacity-90">
+              Upload notes
             </button>
             <button
               onClick={() => {
                 dismissContributionPrompt();
                 setShowContributionPrompt(false);
               }}
-              className="motion-hover motion-active rounded-xl px-3 py-2 text-sm font-bold text-muted hover:bg-surface-hover"
+              className="motion-hover motion-active rounded-lg px-3 py-2 text-sm font-medium text-muted hover:bg-surface-hover hover:text-foreground"
             >
-              Later
+              Dismiss
             </button>
           </div>
         </section>
@@ -258,13 +278,11 @@ function ContinueStudyingContent() {
 
       {/* SUGGESTIONS SECTION */}
       {!loading && !suggestionsLoading && suggestions.length > 0 && (
-        <section className="space-y-6 border-t border-gray-100 pt-4 dark:border-gray-800">
-          <div className="flex items-center gap-3 px-2">
-            <div className="flex size-8 items-center justify-center rounded-lg bg-amber-500/10 text-amber-500">
-              <Sparkles size={18} />
-            </div>
-            <h2 className="text-lg font-bold text-foreground ">
-              {safeDocuments.length === 0 ? "Trending Right Now" : "Suggested Next Steps"}
+        <section className="space-y-5 border-t border-border pt-6">
+          <div className="flex items-center gap-2">
+            <Clock size={16} strokeWidth={1.5} className="text-subtle" aria-hidden="true" />
+            <h2 className="text-xl font-medium text-foreground">
+              {safeDocuments.length === 0 ? "Trending now" : "Suggested next"}
             </h2>
           </div>
 
@@ -280,9 +298,11 @@ function ContinueStudyingContent() {
                 <DocumentCard
                   key={`sugg-${doc.id}`}
                   doc={doc}
+                  isBookmarked={bookmarks.includes(doc.id)}
                   isSuggestion={true}
                   badgeText={badgeText}
                   onDownload={handleDownload}
+                  onToggleBookmark={() => handleToggleBookmark(doc)}
                   isDownloading={downloadingIds.includes(doc.id)}
                 />
               );
