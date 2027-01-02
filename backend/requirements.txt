@@ -16,7 +16,8 @@ httpx>=0.24.0
 
 # Rate Limiting & Security (NEW)
 slowapi>=0.1.9
-sentry-sdk[fastapi]>=1.39.0
+# SDK 3 rejects the send_default_pii option used at startup in app/main.py.
+sentry-sdk[fastapi]>=2,<3
 
 # Standard utility for system paths
 email-validator>=2.0.0
