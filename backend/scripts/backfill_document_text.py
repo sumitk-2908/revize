@@ -11,7 +11,6 @@ import hashlib
 import json
 from dataclasses import dataclass
 
-from app.db import supabase
 from app.file_types import OCR_PENDING_METHOD, extract_document, spec_for_filename
 from app.storage import download_from_r2, key_from_public_url
 
@@ -39,6 +38,8 @@ async def backfill(
     after_id: int | None = None,
     dry_run: bool = False,
 ) -> BackfillCounts:
+    from app.db import supabase
+
     counts = BackfillCounts()
     selected = 0
     cursor = after_id
@@ -65,7 +66,22 @@ async def backfill(
     return counts
 
 
-async def _reextract(row: dict, dry_run: bool) -> str:
+def _save(row, payload):
+    from app.db import supabase
+
+    updated = (
+        supabase.table("documents")
+        .update(payload)
+        .eq("id", row["id"])
+        .eq("status", "approved")
+        .eq("ai_revision", row["ai_revision"])
+        .select("id")
+        .execute()
+    )
+    return bool(updated.data)
+
+
+async def _reextract(row: dict, dry_run: bool, *, save=None, download=None) -> str:
     document_id = row["id"]
     key = key_from_public_url(row.get("file_url"))
     spec = spec_for_filename(key)
@@ -74,7 +90,7 @@ async def _reextract(row: dict, dry_run: bool) -> str:
         return "skipped"
 
     try:
-        data = await download_from_r2(key)
+        data = await download(key, spec.max_bytes) if download else await download_from_r2(key)
         if row["file_sha256"] and hashlib.sha256(data).hexdigest() != row["file_sha256"]:
             print(f"failed {document_id}: stored file checksum differs from document")
             return "failed"
@@ -89,23 +105,15 @@ async def _reextract(row: dict, dry_run: bool) -> str:
             "extraction_pages": result.pages,
             "extraction_partial": result.partial,
         }
+        if save is not None and any(page.get("method") == OCR_PENDING_METHOD for page in result.pages or []):
+            return "failed"
         if all(row[field] == value for field, value in payload.items()):
             print(f"skip {document_id}: extraction unchanged")
             return "skipped"
 
-        if not dry_run:
-            updated = (
-                supabase.table("documents")
-                .update(payload)
-                .eq("id", document_id)
-                .eq("status", "approved")
-                .eq("ai_revision", row["ai_revision"])
-                .select("id")
-                .execute()
-            )
-            if not updated.data:
-                print(f"skip {document_id}: document changed during extraction")
-                return "skipped"
+        if not dry_run and not (save or _save)(row, payload):
+            print(f"skip {document_id}: document changed during extraction")
+            return "skipped"
 
         outcome = "partial" if result.partial else "ready" if (result.content_text or "").strip() else "empty"
         prefix = "would update" if dry_run else "updated"

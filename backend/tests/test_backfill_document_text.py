@@ -30,7 +30,7 @@ def pdf_row(monkeypatch):
 @pytest.mark.asyncio
 async def test_backfill_populated_pdf_compares_current_approved_revision(monkeypatch, pdf_row):
     db = MagicMock()
-    monkeypatch.setattr(script, "supabase", db)
+    monkeypatch.setattr("app.db.supabase", db)
     table = db.table.return_value
     selection = table.select.return_value.eq.return_value.or_.return_value
     selection.order.return_value.limit.return_value.execute.return_value.data = [pdf_row]
@@ -59,7 +59,7 @@ async def test_backfill_populated_pdf_compares_current_approved_revision(monkeyp
 @pytest.mark.asyncio
 async def test_backfill_unchanged_input_does_not_update(monkeypatch, pdf_row):
     db = MagicMock()
-    monkeypatch.setattr(script, "supabase", db)
+    monkeypatch.setattr("app.db.supabase", db)
     pdf_row["extraction_pages"] = script.extract_document.return_value.pages
 
     outcome = await script._reextract(pdf_row, dry_run=False)
@@ -71,7 +71,7 @@ async def test_backfill_unchanged_input_does_not_update(monkeypatch, pdf_row):
 @pytest.mark.asyncio
 async def test_backfill_rejects_different_storage_payload(monkeypatch, pdf_row):
     db = MagicMock()
-    monkeypatch.setattr(script, "supabase", db)
+    monkeypatch.setattr("app.db.supabase", db)
     script.download_from_r2.return_value = b"a replacement"
 
     outcome = await script._reextract(pdf_row, dry_run=False)

@@ -133,6 +133,67 @@ Preview cleanup with `--gc-after-days DAYS --dry-run` and run without
 To pause indexing, stop the scheduled commands. Leave the migration in place
 so approval and revision checks continue to invalidate stale evidence.
 
+### Scheduled document index
+
+`.github/workflows/document-index.yml` runs the worker on a standard public
+GitHub Actions runner at minutes 7, 22, 37 and 52 UTC. GitHub can delay or
+disable schedules after inactivity. Check the Actions tab if the last success
+is more than an hour old. The job skips private repositories and forks. It
+uses existing Supabase and public R2 capacity, with no paid worker, LLM or
+embedding calls. Track database storage, egress and R2 requests against the
+account allowances. Disable the schedule by removing the repository variable
+`INDEX_TARGET`.
+
+1. Apply `20270102000000_document_index_worker.sql` to the verified target.
+   Provision the single state row as the database owner. Use the exact HTTPS
+   origin without a trailing slash. For production change the target and origin.
+
+   ```sql
+   insert into public.document_index_worker_state(worker_name,target,r2_origin)
+   values ('document-index','staging','https://files.example.org');
+   ```
+
+2. Create a dedicated login inheriting `revize_index_worker` with a unique
+   generated password. Use a direct or session-pooled TLS connection on port
+   5432 for the session lock. Never use a transaction pooler. The login needs
+   no membership in service_role. The state row binds its target and origin.
+3. In GitHub create `index-staging` or `index-production`, restricted to the
+   `master` branch. Add environment secrets `INDEX_DATABASE_URL` and
+   `R2_PUBLIC_URL`. The worker downloads only from the configured public
+   origin and rejects redirects, oversized responses and missing or incorrect
+   SHA-256 checksums. Use the manual authenticated backfill for legacy files
+   without hashes. Never put a service key or R2 write token in this workflow.
+4. Keep the workflow on `master`. Set repository variable `INDEX_STAGING_SHA`
+   to a reviewed full staging commit, then set `INDEX_TARGET` to `staging`.
+   Trigger a manual run on master and observe two scheduled runs before merging.
+   After production provisioning and merge, switch `INDEX_TARGET` to
+   `production` to use the master revision. Only one target runs at a time.
+
+The 12-minute job processes up to five OCR and ten lexical operations. A
+committed cursor advances before download, wraps in ID order and skips
+unsupported files and exhausted revisions. A replacement gets fresh attempts.
+Interrupted OCR consumes one attempt. Expired chunk leases are reclaimed.
+Inspect aggregate job logs and the following queries as a database operator.
+
+```sql
+select last_started_at,last_finished_at,last_success_at,processed_count,
+       failed_count,last_error_code,
+       coalesce(last_success_at < now()-interval '1 hour',true) as overdue
+from public.document_index_worker_state;
+select a.document_id,a.outcome,a.attempts from public.document_ocr_attempts a
+join public.documents d on d.id=a.document_id and d.ai_revision=a.source_revision
+where d.status='approved';
+select document_id,state,attempts from public.document_generations
+where state='failed' or (state='building' and available_at<=now());
+```
+
+After correcting a source or storage problem, retry an exhausted OCR revision
+by deleting its specific `document_ocr_attempts` row filtered by both
+`document_id` and `source_revision`. For chunks use the manual `--resume`
+command above. Verify the second idle run records zero operations. Confirm
+mixed scanned and text PDFs retain physical page numbers and that replacing
+or withdrawing a document immediately invalidates previous evidence.
+
 ## Related documentation
 
 - [Environment variables](ENV_VARS.md)
