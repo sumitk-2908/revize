@@ -1,0 +1,53 @@
+name: Document index
+
+on:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: document-index
+  cancel-in-progress: false
+
+jobs:
+  index:
+    # Opt in only on the public upstream. Staging uses an explicitly reviewed commit.
+    if: >-
+      github.repository == 'sumitk-2908/revize' &&
+      github.ref == 'refs/heads/master' &&
+      github.event.repository.visibility == 'public' &&
+      (vars.INDEX_TARGET == 'staging' || vars.INDEX_TARGET == 'production')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    environment: index-${{ vars.INDEX_TARGET }}
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Validate staging revision
+        if: vars.INDEX_TARGET == 'staging'
+        working-directory: .
+        env:
+          REVISION: ${{ vars.INDEX_STAGING_SHA }}
+        run: '[[ "$REVISION" =~ ^[0-9a-f]{40}$ ]]'
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ vars.INDEX_TARGET == 'staging' && vars.INDEX_STAGING_SHA || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install worker dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng
+          python -m pip install --no-cache-dir 'psycopg[binary]>=3.2,<4' 'httpx>=0.24,<1' 'PyMuPDF>=1.24,<2' 'pytesseract>=0.3.10,<1' 'Pillow>=10'
+      - name: Run bounded OCR and lexical indexing
+        env:
+          INDEX_TARGET: ${{ vars.INDEX_TARGET }}
+          INDEX_DATABASE_URL: ${{ secrets.INDEX_DATABASE_URL }}
+          R2_PUBLIC_URL: ${{ secrets.R2_PUBLIC_URL }}
+        run: python -m scripts.run_document_index
